@@ -1,0 +1,167 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+enum Role {
+  OWNER
+  MANAGER
+  WORKER
+}
+
+enum BatchStatus {
+  BROODING
+  GROWING
+  COMPLETED
+  SOLD
+}
+
+enum FeedType {
+  STARTER
+  GROWER
+  FINISHER
+  LAYING
+}
+
+enum VaccineStatus {
+  SCHEDULED
+  ADMINISTERED
+  SKIPPED
+}
+
+model User {
+  id            String        @id @default(uuid()) @db.Uuid
+  email         String        @unique
+  passwordHash  String
+  name          String
+  createdAt     DateTime      @default(now())
+  memberships   FarmMember[]
+  refreshTokens RefreshToken[]
+}
+
+model Farm {
+  id        String          @id @default(uuid()) @db.Uuid
+  name      String
+  createdAt DateTime        @default(now())
+  members   FarmMember[]
+  houses    House[]
+  batches   Batch[]
+  feeds     FeedInventory[]
+}
+
+model FarmMember {
+  id     String @id @default(uuid()) @db.Uuid
+  farmId String @db.Uuid
+  userId String @db.Uuid
+  role   Role   @default(WORKER)
+  farm   Farm   @relation(fields: [farmId], references: [id], onDelete: Cascade)
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([farmId, userId])
+  @@index([userId])
+}
+
+model House {
+  id         String   @id @default(uuid()) @db.Uuid
+  farmId     String   @db.Uuid
+  name       String
+  surfaceSqm Decimal  @db.Decimal(8, 2)
+  createdAt  DateTime @default(now())
+  farm       Farm     @relation(fields: [farmId], references: [id], onDelete: Cascade)
+  batches    Batch[]
+
+  @@index([farmId])
+}
+
+model Batch {
+  id           String   @id @default(uuid()) @db.Uuid
+  farmId       String   @db.Uuid
+  houseId      String?  @db.Uuid
+  code         String
+  breed        String   @default("Goliath")
+  initialCount Int
+  currentCount Int
+  hatchDate    DateTime @db.Date
+  arrivalDate  DateTime @db.Date
+  status       BatchStatus @default(BROODING)
+  createdAt    DateTime @default(now())
+  farm         Farm     @relation(fields: [farmId], references: [id], onDelete: Cascade)
+  house        House?   @relation(fields: [houseId], references: [id], onDelete: SetNull)
+  logs         DailyLog[]
+  vaccines     VaccinationSchedule[]
+
+  @@unique([farmId, code])
+  @@index([farmId, status])
+}
+
+model FeedInventory {
+  id               String    @id @default(uuid()) @db.Uuid
+  farmId           String    @db.Uuid
+  name             String
+  feedType         FeedType
+  stockKg          Decimal   @default(0) @db.Decimal(10, 2)
+  minThresholdKg   Decimal   @default(100) @db.Decimal(10, 2)
+  unitCostPerKg    Decimal   @default(0) @db.Decimal(10, 2)
+  updatedAt        DateTime  @updatedAt
+  createdAt        DateTime  @default(now())
+  farm             Farm      @relation(fields: [farmId], references: [id], onDelete: Cascade)
+  logs             DailyLog[]
+
+  @@index([farmId])
+}
+
+model DailyLog {
+  id                  String   @id @default(uuid()) @db.Uuid
+  batchId             String   @db.Uuid
+  logDate             DateTime @db.Date
+  mortalityCount      Int      @default(0)
+  cullingCount        Int      @default(0)
+  mortalityCause      String?
+  feedId              String?  @db.Uuid
+  feedConsumedKg      Decimal  @default(0) @db.Decimal(10, 2)
+  waterConsumedLiters Decimal  @default(0) @db.Decimal(10, 2)
+  avgWeightG          Decimal? @db.Decimal(10, 2)
+  temperatureC        Decimal? @db.Decimal(4, 1)
+  vaccineDone         Boolean  @default(false)
+  clientUpdatedAt     DateTime?
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+  batch               Batch    @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  feed                FeedInventory? @relation(fields: [feedId], references: [id])
+
+  @@unique([batchId, logDate])
+  @@index([batchId, logDate])
+}
+
+model VaccinationSchedule {
+  id            String        @id @default(uuid()) @db.Uuid
+  batchId       String        @db.Uuid
+  diseaseName   String
+  treatmentType String
+  dayAge        Int
+  scheduledDate DateTime      @db.Date
+  status        VaccineStatus @default(SCHEDULED)
+  administeredAt DateTime?
+  notes         String?
+  createdAt     DateTime      @default(now())
+  batch         Batch         @relation(fields: [batchId], references: [id], onDelete: Cascade)
+
+  @@index([batchId, scheduledDate])
+}
+
+model RefreshToken {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @db.Uuid
+  tokenHash String   @unique
+  expiresAt DateTime
+  revokedAt DateTime?
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
