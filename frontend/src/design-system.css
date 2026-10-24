@@ -414,16 +414,16 @@ h2 { font-size: 20px; line-height: 1.25; letter-spacing: -.35px; font-weight: 80
 @keyframes shimmer { to { background-position: -200% 0; } }
 
 @media (min-width: 700px) {
-  body { background: #dfe8e2; }
-  .app-canvas { padding: 22px; }
-  .app-shell { max-width: 1050px; margin: 0 auto; min-height: calc(100vh - 44px); border-radius: 28px; overflow: hidden; box-shadow: 0 25px 70px rgba(15,23,42,.15); display: grid; grid-template-columns: 190px 1fr; }
+  body { background: var(--bg); }
+  .app-canvas { padding: 0; }
+  .app-shell { min-height: 100vh; display: grid; grid-template-columns: 190px 1fr; }
   .desktop-rail { display: flex; flex-direction: column; padding: 22px 14px; border-right: 1px solid var(--border); background: var(--surface); }
   .desktop-rail .brand-mark { margin: 0 7px 28px; }
   .desktop-rail > button { min-height: 48px; border: 0; border-radius: 13px; padding: 0 12px; background: transparent; color: var(--muted); display: flex; align-items: center; gap: 10px; font-size: 12px; font-weight: 700; text-align: left; margin-bottom: 4px; }
   .desktop-rail > button.active { color: var(--green-dark); background: var(--green-soft); }
   .desktop-rail .rail-profile { margin-top: auto; border-top: 1px solid var(--border); border-radius: 0; padding-top: 14px; }
   .bottom-nav { display: none; }
-  .app-content { width: 100%; max-width: 760px; padding: 30px 34px 55px; overflow-y: auto; height: calc(100vh - 44px); }
+  .app-content { width: 100%; max-width: none; padding: 30px 34px 55px; overflow-y: auto; height: 100vh; }
   .app-content.has-fixed-action { padding-bottom: 130px; }
   .kpi-grid { grid-template-columns: repeat(4, 1fr); }
   .alert-card { padding: 15px; }
