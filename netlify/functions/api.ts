@@ -76,7 +76,15 @@ function configureDatabaseUrl(): void {
 function assertEnvironment(): void {
   const problems: string[] = [];
   if (!process.env.DATABASE_URL) {
-    problems.push('DATABASE_URL (base Netlify Database absente ou NETLIFY_DB_URL non injectée)');
+    // Diagnostic : noms (sans valeurs) des variables liées à la base/Netlify,
+    // pour vérifier si le runtime expose bien NETLIFY_DB_URL.
+    const dbVars = Object.keys(process.env)
+      .filter((key) => /DATABASE|NETLIFY|DB/i.test(key))
+      .sort()
+      .join(',');
+    problems.push(
+      `DATABASE_URL (base Netlify Database absente ou NETLIFY_DB_URL non injectée ; variables DB/NETLIFY présentes : ${dbVars || 'aucune'})`
+    );
   }
   if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 16) {
     problems.push('JWT_SECRET (16 caractères minimum)');
