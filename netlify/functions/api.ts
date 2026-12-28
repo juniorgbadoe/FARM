@@ -49,9 +49,31 @@ function configureDatabaseUrl(): void {
   }
 }
 
+/**
+ * Vérifie les variables obligatoires avant de charger l'application et renvoie
+ * un message explicite (noms des variables manquantes) si la configuration est
+ * incomplète, pour faciliter le diagnostic dans les logs Netlify.
+ */
+function assertEnvironment(): void {
+  const problems: string[] = [];
+  if (!process.env.DATABASE_URL) {
+    problems.push('DATABASE_URL (base Netlify Database absente ou NETLIFY_DB_URL non injectée)');
+  }
+  if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 16) {
+    problems.push('JWT_SECRET (16 caractères minimum)');
+  }
+  if (!process.env.JWT_REFRESH_SECRET || process.env.JWT_REFRESH_SECRET.length < 16) {
+    problems.push('JWT_REFRESH_SECRET (16 caractères minimum)');
+  }
+  if (problems.length > 0) {
+    throw new Error(`Configuration Netlify incomplète : ${problems.join(' ; ')}`);
+  }
+}
+
 async function createHandler(): Promise<NetlifyHandler> {
   configureDatabaseUrl();
   process.env.NODE_ENV ??= 'production';
+  assertEnvironment();
 
   // Import différé : backend/src/config/env.ts valide les variables
   // d'environnement au chargement du module, après configuration ci-dessus.
