@@ -22,6 +22,7 @@
     "db:migrate": "npm run db:migrate -w backend",
     "db:deploy": "npm run db:deploy -w backend",
     "db:seed": "npm run db:seed -w backend",
+    "db:sync-netlify": "node scripts/sync-netlify-migrations.mjs",
     "start": "npm run start -w backend"
   },
   "devDependencies": {

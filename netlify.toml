@@ -1,22 +1,50 @@
-# Déploiement de la PWA « Ma Ferme Ma Passion » sur Netlify.
-# L'API Express/Prisma reste hébergée séparément (Render, voir render.yaml).
+"$schema" = "https://open-api.netlify.com/netlify.schema.json"
+
+# « Ma Ferme Ma Passion » — tout est hébergé sur Netlify :
+#   - frontend statique (PWA Vite/React)  -> frontend/dist
+#   - API Express/Prisma                  -> Netlify Function `api` (netlify/functions/api.ts)
+#   - PostgreSQL                          -> Netlify Database (NETLIFY_DB_URL injectée automatiquement,
+#                                            ou base externe via DATABASE_URL si besoin)
 #
-# Variables d'environnement à définir dans Netlify (Site configuration > Environment variables) :
-#   VITE_API_URL = https://<service-api>.onrender.com/api/v1
-# Et côté API, ajouter le domaine Netlify à CORS_ORIGIN
-#   (ex. CORS_ORIGIN=https://ma-ferme.netlify.app)
+# Variables à définir dans Netlify (Site configuration > Environment variables) :
+#   JWT_SECRET          (obligatoire, 16 caractères minimum)
+#   JWT_REFRESH_SECRET  (obligatoire, 16 caractères minimum)
+#   SEED_EMAIL / SEED_PASSWORD (facultatif, utilise seulement par le seed)
+# Aucune variable VITE_API_URL n'est nécessaire : le frontend appelle /api/v1 sur le même domaine.
 
 [build]
-  # Root directory : racine du monorepo (pas frontend/)
-  command = "npm run build:shared && npm run build -w frontend"
+  # Base directory : racine du monorepo (pas frontend/)
+  command = "npm run build:shared && npm run db:generate -w backend && npm run build -w frontend"
   publish = "frontend/dist"
 
 [build.environment]
   NODE_VERSION = "22"
-  # Vite et ses plugins sont des devDependencies : forcer leur installation.
+  # Vite, Prisma CLI et esbuild sont des devDependencies : forcer leur installation.
   NPM_FLAGS = "--include=dev"
 
-# SPA React Router : toutes les routes inconnues renvoient index.html.
+[functions]
+  directory = "netlify/functions"
+  node_bundler = "esbuild"
+  # Le reste (Express, Prisma Client, @netlify/database) est bundlé par esbuild.
+  # Seul argon2 (module natif) est copié tel quel depuis node_modules.
+  external_node_modules = ["argon2"]
+  # Moteur Prisma pour AWS Lambda (Amazon Linux 2023 / OpenSSL 3) + schema.
+  # Inclure tout `.prisma/client/**` embarquerait aussi les moteurs Windows et
+  # les fichiers WASM inutiles (bundle inutilement lourd).
+  included_files = [
+    "node_modules/.prisma/client/schema.prisma",
+    "node_modules/.prisma/client/libquery_engine-rhel-openssl-3.0.x.so.node"
+  ]
+
+# API : rewrite vers la fonction Netlify (même origine que le frontend).
+# La fonction Express voit le chemin d'origine (/api/v1/...).
+[[redirects]]
+  from = "/api/v1/*"
+  to = "/.netlify/functions/api/:splat"
+  status = 200
+  force = true
+
+# SPA React Router : toutes les autres routes inconnues renvoient index.html.
 [[redirects]]
   from = "/*"
   to = "/index.html"

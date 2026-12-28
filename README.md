@@ -4,8 +4,8 @@ PWA **offline-first** de gestion d'élevage de poulets Goliath : lots, bâtiment
 
 - **Frontend** : React 18 + TypeScript + Vite + Tailwind + PWA (Workbox) + Dexie (IndexedDB)
 - **Backend** : Node.js + TypeScript + Express + Prisma
-- **Base** : PostgreSQL (local en dev, **Neon** en production)
-- **Déploiement** : Frontend **Netlify** · API **Render** · DB **Neon**
+- **Base** : PostgreSQL (local en dev, **Netlify Database** ou Neon/Supabase en production)
+- **Déploiement** : **tout sur Netlify** — frontend statique + API (Netlify Function) + base (Netlify Database). Alternative : API séparée sur Render + Neon.
 
 ---
 
@@ -47,9 +47,13 @@ goliath-farm/
 ├── backend/         # API Express, Prisma (schéma, migrations, seed)
 ├── frontend/        # PWA React/Vite/Tailwind, Dexie, service worker
 ├── docker-compose.yml  # PostgreSQL + PgAdmin (DEV uniquement)
-├── render.yaml      # Blueprint Render (API)
-├── netlify.toml     # Build + redirections SPA + en-têtes pour Netlify (PWA)
-└── vercel.json      # Build frontend pour Vercel (alternative)
+├── netlify/
+│   ├── functions/api.ts            # API Express exécutée en Netlify Function
+│   └── database/migrations/        # Migrations SQL appliquées par Netlify Database
+├── scripts/sync-netlify-migrations.mjs
+├── netlify.toml     # Tout-en-Netlify : build, fonction API, redirections, cache
+├── render.yaml      # Alternative : Blueprint Render (API séparée)
+└── vercel.json      # Alternative : build frontend pour Vercel
 ```
 
 ---
@@ -92,7 +96,7 @@ Le serveur Vite écoute sur toutes les interfaces (`server.host: true`). Depuis 
 3. Si l'accès est bloqué, autoriser les connexions entrantes pour Node.js / le port 5173 dans le pare-feu Windows (profil réseau courant).
 
 Les appels API passent par le proxy Vite (`/api` → `localhost:4000`), donc aucune configuration CORS supplémentaire n'est nécessaire.
-En production, `VITE_API_URL` pointe directement vers l'API Render (HTTPS) et le domaine Netlify doit figurer dans `CORS_ORIGIN`.
+En production sur Netlify, le frontend et l'API partagent le même domaine : le rewrite `/api/v1/*` de `netlify.toml` envoie vers la Netlify Function `api`, sans CORS ni cookie cross-site. `VITE_API_URL` reste donc à sa valeur par défaut `/api/v1`.
 
 > Le service worker et l'installation PWA exigent un contexte sécurisé (HTTPS ou `localhost`) : en HTTP sur une IP LAN, le mode hors ligne n'est pas actif. Utiliser la build déployée (Netlify, HTTPS) pour tester la PWA.
 
@@ -114,15 +118,16 @@ Pour tester la build de production en local : `npm run build -w frontend` puis `
 
 | Variable | Requis | Description |
 |---|---|---|
-| `DATABASE_URL` | oui | Connexion PostgreSQL (poolée sur Neon) |
-| `DIRECT_URL` | oui | Connexion directe, utilisée par `prisma migrate` |
-| `JWT_SECRET` | oui | Secret access token (≥ 16 car.) |
-| `JWT_REFRESH_SECRET` | oui | Secret refresh token (≥ 16 car.) |
+| `DATABASE_URL` | oui | Connexion PostgreSQL. **Non nécessaire sur Netlify** si Netlify Database est utilisée (`NETLIFY_DB_URL` est injectée automatiquement). |
+| `DIRECT_URL` | oui | Connexion directe, utilisée par `prisma migrate` (même valeur que `DATABASE_URL` en local). |
+| `JWT_SECRET` | oui | Secret access token (≥ 16 car.). **À définir aussi dans les variables Netlify.** |
+| `JWT_REFRESH_SECRET` | oui | Secret refresh token (≥ 16 car.). **À définir aussi dans les variables Netlify.** |
 | `JWT_ACCESS_TTL` | non | Défaut `15m` |
 | `JWT_REFRESH_TTL_DAYS` | non | Défaut `7` |
-| `CORS_ORIGIN` | non | Origines autorisées, séparées par des virgules |
+| `CORS_ORIGIN` | non | Origines autorisées, séparées par des virgules (inutile en tout-Netlify : même origine) |
 | `PORT` | non | Défaut `4000` (Render : `10000`) |
 | `NODE_ENV` | non | `development` / `production` / `test` |
+| `SEED_EMAIL` / `SEED_PASSWORD` | non | Identifiants du compte démo créé par le seed |
 
 ### `frontend/.env`
 
@@ -130,7 +135,8 @@ Pour tester la build de production en local : `npm run build -w frontend` puis `
 |---|---|
 | `VITE_API_URL` | URL de l'API (`/api/v1` en dev via proxy Vite) |
 
-> En production : `VITE_API_URL=https://<service>.onrender.com/api/v1`.
+> En production sur Netlify : **ne rien définir** (ou laisser `VITE_API_URL=/api/v1`). Le rewrite Netlify sert l'API sur le même domaine.
+> Uniquement si l'API est hébergée séparément : `VITE_API_URL=https://<service>.onrender.com/api/v1`.
 
 ---
 
@@ -146,6 +152,7 @@ Pour tester la build de production en local : `npm run build -w frontend` puis `
 | `npm run db:migrate` | `prisma migrate dev` |
 | `npm run db:deploy` | `prisma migrate deploy` (prod) |
 | `npm run db:seed` | Données de démonstration |
+| `npm run db:sync-netlify` | Copie les migrations Prisma vers `netlify/database/migrations/` |
 | `npm start` | Démarre l'API compilée |
 
 ---
@@ -229,77 +236,99 @@ La CI exécute aussi les migrations et le seed sur un PostgreSQL éphémère pou
 
 ## Déploiement
 
-### 1. Neon (PostgreSQL)
+### 1. Tout sur Netlify (recommandé)
 
-1. Créer un projet Neon (`goliath-prod`) et une branche `main`.
-2. Récupérer l'URL **poolée** (`...-pooler.neon.tech`) et l'URL **directe**.
-3. Configurer côté Render :
+Architecture :
+
+| Composant | Hébergement | Fichier / configuration |
+|---|---|---|
+| PWA React/Vite (statique) | Netlify (CDN) | `frontend/dist` |
+| API Express/Prisma | Netlify Function `api` | `netlify/functions/api.ts` (wrapper `serverless-http` autour de `backend/src/app.ts`) |
+| PostgreSQL | **Netlify Database** | `NETLIFY_DB_URL`, injectée automatiquement par Netlify (une branche par déploiement de préversion) |
+| Schéma SQL | Migrations Netlify appliquées au déploiement | `netlify/database/migrations/**` (copie des migrations Prisma) |
+
+Le rewrite `/api/v1/*` → `/.netlify/functions/api/:splat` placé dans `netlify.toml` fait arriver l'API sur le **même domaine** que le frontend : pas de CORS, pas de cookie cross-site, pas de variable `VITE_API_URL` à gérer.
+
+> **Prérequis Netlify Database** : l'option est disponible sur les **plans Netlify à crédits** (consommation de crédits pour le calcul et la bande passante de la base ; stockage actuellement gratuit). Si ton plan ne la propose pas, utilise la [base externe](#2-api-séparée-alternative) ci-dessous : le code la gère automatiquement via `DATABASE_URL`.
+
+**Mise en place pas à pas :**
+
+1. **Pousser le code sur GitHub** (`main`).
+2. **Importer le dépôt dans Netlify** : *Add new site → Import an existing project* → `juniorgbadoe/FARM`.
+   - **Base directory** : vide (racine du monorepo).
+   - Si Netlify propose `Configure manually` : Build command `npm run build:shared && npm run db:generate -w backend && npm run build -w frontend`, Publish directory `frontend/dist` (ces valeurs sont de toute façon imposées par `netlify.toml`).
+   - Ne pas créer d'apps séparées pour `shared` / `backend`.
+3. **Variables d'environnement** (*Site configuration → Environment variables*) — au minimum les deux secrets :
+   ```text
+   JWT_SECRET=<chaîne aléatoire de 32+ caractères>
+   JWT_REFRESH_SECRET=<autre chaîne aléatoire de 32+ caractères>
    ```
+   Génération rapide (PowerShell) :
+   ```powershell
+   node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"
+   ```
+   - **Ne pas définir `VITE_API_URL`** (si elle existe avec une ancienne URL Render, la supprimer ou la remettre à `/api/v1`).
+   - Ne pas définir `DATABASE_URL` / `DIRECT_URL` : Netlify Database fournit `NETLIFY_DB_URL` automatiquement.
+   - Facultatif pour le seed : `SEED_EMAIL`, `SEED_PASSWORD` (défaut : `demo@goliath.local` / `changeme123`).
+4. **Déployer** (*Trigger deploy → Deploy site*). Au premier déploiement, Netlify :
+   - installe les dépendances et génère Prisma Client (moteur `rhel-openssl-3.0.x` + natif) ;
+   - construit le frontend et bundle la fonction `api` (Prisma bundlé par esbuild, `argon2` et le moteur Prisma copiés via `external_node_modules` / `included_files`) ;
+   - provisionne la base Netlify Database et applique les migrations de `netlify/database/migrations/`.
+5. **Vérifier** :
+   - `https://<ton-site>.netlify.app/api/v1/health` → `{"status":"ok",...}` ;
+   - ouvrir `https://<ton-site>.netlify.app`, créer un compte ou se connecter.
+6. **Données de démo (facultatif)** : exécuter le seed une fois contre la base de production.
+   - Récupérer la chaîne de connexion : `npx netlify-cli login`, `npx netlify-cli link`, puis `npx netlify-cli database status --branch production --show-credentials` (ou *Data & Storage → Database* dans l'interface Netlify).
+   - Puis, dans le dossier du projet :
+     ```powershell
+     $env:DATABASE_URL="postgresql://..."   # chaîne de connexion de la base Netlify
+     $env:DIRECT_URL=$env:DATABASE_URL
+     npm run db:seed
+     ```
+   Le seed est idempotent (upserts) et crée la ferme `Ma Ferme Ma Passion`, le lot `GOL-2026-01`, le stock, le modèle d'entretien et les événements de démo.
+
+**Migrations lors des évolutions du schéma :**
+
+1. Modifier `backend/prisma/schema.prisma`.
+2. Créer la migration Prisma : `npm run db:migrate -w backend -- --name ma_migration` (en local).
+3. Copier les migrations vers le dossier Netlify : `npm run db:sync-netlify` (recopie chaque `backend/prisma/migrations/*/migration.sql` dans `netlify/database/migrations/`).
+4. Pousser : Netlify applique les nouvelles migrations à la base de production (et à la branche de base de chaque Deploy Preview) avant de publier le déploiement.
+
+**Bon à savoir :**
+
+- Les Netlify Functions ont une limite d'exécution de 60 s et démarrent à froid (quelques centaines de ms, un peu plus au premier appel). Le service worker PWA garde l'application utilisable hors ligne et la file Dexie synchronise au retour du réseau.
+- Les rate limiters Express sont en mémoire, donc par instance de fonction : les limites restent un garde-fou mais ne sont pas globales. Les cookies `goliath_refresh` utilisent `HttpOnly; Secure; SameSite=None` et restent sur le domaine Netlify.
+- **Débogage** : onglet *Functions → api → Logs* dans Netlify (erreurs d'initialisation, migrations, requêtes SQL). Si `JWT_SECRET` manque, la fonction échoue au démarrage avec un message explicite dans ces logs.
+- Après un changement de variables d'environnement ou de configuration, relancer un déploiement (les variables sont injectées au runtime, mais `VITE_*` est figé au build).
+- Alternative sans GitHub : `npx netlify-cli login`, `npx netlify-cli link`, puis `npx netlify-cli deploy --prod --build`. Le glisser-déposer de `frontend/dist` seul ne déploie **pas** la fonction API ni les migrations : à éviter pour le mode tout-en-Netlify.
+
+### 2. API séparée (alternative)
+
+Utile si Netlify Database n'est pas disponible sur ton plan, ou pour garder l'API sur un service Node classique.
+
+#### 2.1 Base PostgreSQL (Neon, Supabase…)
+
+1. Créer un projet PostgreSQL managé et récupérer l'URL **poolée** et l'URL **directe**.
+2. Renseigner côté API :
+   ```text
    DATABASE_URL=postgresql://...-pooler.../goliath?sslmode=require&pgbouncer=true&connection_limit=1
    DIRECT_URL=postgresql://...neon.tech/goliath?sslmode=require
    ```
-4. Les migrations sont appliquées au démarrage (`prisma migrate deploy`).
+3. Appliquer les migrations Prisma : `npm run db:deploy` (avec `DATABASE_URL` et `DIRECT_URL` définies).
 
-> Astuce CI/preview : utiliser une branche Neon dédiée aux tests.
+> Dans ce mode, les migrations Netlify (`netlify/database/migrations/`) ne sont pas utilisées : la référence est `backend/prisma/migrations/`. Si tu bascules plus tard sur Netlify Database, lance `npm run db:sync-netlify` pour resynchroniser.
 
-### 2. Render (API)
+#### 2.2 API sur Render (ou Railway / VPS / Docker)
 
-Deux options :
+- **Render Blueprint** : importer `render.yaml` (service `goliath-api`, health check `/api/v1/health`).
+- **Build** : `npm ci && npm run build:shared && npm run db:generate -w backend && npm run build -w backend`
+- **Start** : `npm run db:deploy -w backend && node backend/dist/server.js`
+- **Variables** : `DATABASE_URL`, `DIRECT_URL`, `JWT_SECRET`, `JWT_REFRESH_SECRET`, `CORS_ORIGIN`, `NODE_ENV=production`, `PORT=10000`.
+- **`CORS_ORIGIN`** : domaine(s) du frontend séparés par des virgules, p. ex. `https://ma-ferme.netlify.app,https://<nom>--ma-ferme.netlify.app`.
+- **Frontend Netlify** (dans ce mode uniquement) : définir `VITE_API_URL=https://<service-api>.onrender.com/api/v1` et **retirer** le rewrite `/api/v1/*` de `netlify.toml` (ou l'API sera cherchée sur le domaine Netlify).
+- **Frontend Vercel** : `vercel.json` à la racine (`VITE_API_URL` vers l'API Render, domaine Vercel ajouté à `CORS_ORIGIN`).
 
-- **Blueprint** : importer `render.yaml` (service `goliath-api`, health check `/api/v1/health`).
-- **Manuel** :
-  - Build : `npm ci && npm run build:shared && npm run db:generate -w backend && npm run build -w backend`
-  - Start : `npm run db:deploy -w backend && node backend/dist/server.js`
-  - Variables : `DATABASE_URL`, `DIRECT_URL`, `JWT_SECRET`, `JWT_REFRESH_SECRET`, `CORS_ORIGIN`, `NODE_ENV=production`, `PORT=10000`.
-  - `CORS_ORIGIN` : une ou plusieurs origines séparées par des virgules, p. ex. `https://ma-ferme.netlify.app,https://<nom>--ma-ferme.netlify.app` (ou le domaine Vercel si utilisé).
-
-Le free tier s'endort après inactivité (~30-50 s de réveil). Pour une démo, un ping périodique sur `/api/v1/health` suffit.
-
-### 3. Netlify (PWA) — recommandé
-
-Le fichier `netlify.toml` à la racine contient tout le nécessaire : build du monorepo, fallback SPA `/* → /index.html 200`, en-têtes de cache pour `sw.js`, le manifeste et `/assets`.
-
-**Option A — via l'interface Netlify (GitHub) :**
-
-1. Pousser le code sur GitHub (`main`).
-2. Sur Netlify : **Add new site → Import an existing project** → choisir le dépôt.
-3. Laisser **Base directory** vide (racine du monorepo) ; Netlify lit `netlify.toml` (build `npm run build:shared && npm run build -w frontend`, sortie `frontend/dist`).
-4. **Site configuration → Environment variables** : ajouter
-   `VITE_API_URL=https://<service-api>.onrender.com/api/v1`
-   (l'URL Render de l'étape 2, sans slash final).
-5. Déployer. Récupérer l'URL fournie (ex. `https://ma-ferme.netlify.app`).
-6. Sur Render, mettre à jour `CORS_ORIGIN` de l'API avec ce domaine (voir « Important — cookies et CORS » ci-dessous).
-
-**Option B — en ligne de commande (sans passer par GitHub) :**
-
-```bash
-npx netlify-cli login            # ouvre le navigateur pour autoriser le compte
-npx netlify-cli init             # créer/lier le site (pas de build auto si demandé)
-npx netlify-cli env:set VITE_API_URL "https://<service-api>.onrender.com/api/v1"
-npx netlify-cli deploy --prod --build
-```
-
-**Option C — glisser-déposer (sans CLI) :**
-
-```bash
-$env:VITE_API_URL="https://<service-api>.onrender.com/api/v1"   # PowerShell
-npm run build:shared && npm run build -w frontend
-```
-
-Puis glisser le dossier `frontend/dist` sur https://app.netlify.com/drop (les redirections de `netlify.toml` ne s'appliquent pas en drag & drop ; le fichier `_redirects` copié dans `dist` prend le relais).
-
-**Important — cookies et CORS :**
-
-- Ajouter le domaine Netlify **et** le domaine de préversion éventuel (`https://<nom>--<site>.netlify.app`) à `CORS_ORIGIN` sur Render, séparés par des virgules.
-- En production, le refresh token utilise `SameSite=None; Secure` (déjà configuré) : les cookies cross-site fonctionnent entre Netlify (HTTPS) et Render (HTTPS). En local, le refresh se fait via le proxy Vite.
-- Vider le cache du service worker (ou recharger deux fois) après un changement de `VITE_API_URL` : la variable est figée à la compilation.
-
-### 4. Vercel (PWA, alternative)
-
-- Importer le dépôt, **Root Directory = racine du monorepo** (le `vercel.json` racine gère le build).
-- Build : `npm run build:shared && npm run build -w frontend` → sortie `frontend/dist`.
-- Variable : `VITE_API_URL=https://<service>.onrender.com/api/v1`.
-- Ajouter le domaine Vercel à `CORS_ORIGIN` sur Render. En production, le refresh token utilise `SameSite=None; Secure` (les cookies cross-site sont nécessaires entre Vercel et Render).
+Le free tier Render s'endort après inactivité (~30-50 s de réveil). Pour une démo, un ping périodique sur `/api/v1/health` suffit.
 
 ### Docker (optionnel)
 
@@ -325,7 +354,11 @@ docker build -f backend/Dockerfile -t goliath-api .
 |---|---|
 | `Environment variable not found: DIRECT_URL` | Renseigner `DIRECT_URL` (même valeur que `DATABASE_URL` en local). |
 | `PrismaClientInitializationError` | PostgreSQL non démarré (`docker compose up -d postgres`) ou `DATABASE_URL` erronée. |
-| Connexion impossible en prod | Vérifier `CORS_ORIGIN` et `VITE_API_URL`, cookies cross-site, HTTPS. |
+| Connexion impossible en prod (API séparée) | Vérifier `CORS_ORIGIN` et `VITE_API_URL`, cookies cross-site, HTTPS. |
+| `/api/v1/*` renvoie `index.html` ou 404 sur Netlify | Vérifier que le rewrite `/api/v1/*` est bien avant `/*` dans `netlify.toml`, que la fonction `api` est déployée (onglet *Functions*) et que `VITE_API_URL` n'écrase pas `/api/v1`. |
+| Erreur fonction `api` : `Environment variable ...` | Ajouter `JWT_SECRET` et `JWT_REFRESH_SECRET` dans les variables Netlify puis redéployer. |
+| Erreur Prisma `Query engine library ... not found` sur Netlify | Vérifier `binaryTargets` (`rhel-openssl-3.0.x`) dans `backend/prisma/schema.prisma` et `included_files` dans `netlify.toml` ; le build doit exécuter `prisma generate`. |
+| Erreur de migration Netlify Database | Vérifier que `netlify/database/migrations/` est à jour (`npm run db:sync-netlify`) ; les migrations sont appliquées dans une transaction (pas de `COMMIT`/`ROLLBACK`). |
 | `npm install` n'exécute pas Prisma/esbuild (npm 11) | `npm approve-scripts --allow-scripts-pending` puis `npm rebuild`, ou utiliser npm 10. |
 | Le service Render dort | Comportement du free tier ; passer au plan payant ou garder un keepalive. |
 | Anciennes données affichées hors ligne | Normal : IndexedDB sert le cache ; synchroniser puis recharger. |

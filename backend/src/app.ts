@@ -13,6 +13,24 @@ export function createApp() {
   const app = express();
 
   app.set('trust proxy', 1);
+  // Derrière un proxy (Netlify Functions, Render…), req.ip dépend de l'adresse
+  // du socket et de X-Forwarded-For. On garantit une IP exploitable par les
+  // rate limiters même si l'événement Lambda n'expose pas sourceIp
+  // (sinon express-rate-limit lève ERR_ERL_UNDEFINED_IP_ADDRESS).
+  app.use((req, _res, next) => {
+    const socket = req.socket as { remoteAddress?: string } | undefined;
+    if (socket && !socket.remoteAddress) {
+      const clientIp = req.headers['x-nf-client-connection-ip'];
+      socket.remoteAddress = Array.isArray(clientIp) ? clientIp[0] : (clientIp ?? '127.0.0.1');
+    }
+    if (!req.headers['x-forwarded-for']) {
+      const forwarded = req.headers['x-nf-client-connection-ip'] ?? socket?.remoteAddress;
+      req.headers['x-forwarded-for'] = Array.isArray(forwarded)
+        ? forwarded[0]
+        : (forwarded ?? '127.0.0.1');
+    }
+    next();
+  });
   app.use(helmet());
   app.use(
     cors({

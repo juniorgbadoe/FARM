@@ -1,5 +1,8 @@
 generator client {
-  provider = "prisma-client-js"
+  provider      = "prisma-client-js"
+  // "native" : développement local (Windows/Linux/macOS) ; "rhel-openssl-3.0.x" :
+  // runtime des Netlify Functions (AWS Lambda, Amazon Linux 2023, OpenSSL 3).
+  binaryTargets = ["native", "rhel-openssl-3.0.x"]
 }
 
 datasource db {
