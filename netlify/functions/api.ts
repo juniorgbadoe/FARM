@@ -34,13 +34,32 @@ function withServerlessPoolLimit(url: string): string {
  * Database, avec branche par déploiement). En dehors de Netlify (tests locaux,
  * ou base Postgres externe), on laisse les variables DATABASE_URL déjà définies.
  */
-function configureDatabaseUrl(): void {
-  let connectionString: string | undefined;
-  try {
-    connectionString = getConnectionString();
-  } catch {
-    connectionString = undefined;
+function resolveNetlifyConnectionString(): string | undefined {
+  // 1. Variable d'environnement classique (injectée par Netlify Database).
+  if (process.env.NETLIFY_DB_URL) {
+    return process.env.NETLIFY_DB_URL;
   }
+  // 2. Stockage d'environnement du runtime Netlify (globalThis.Netlify.env),
+  //    utilisé par getConnectionString() dans certaines versions du runtime.
+  try {
+    const runtimeEnv = (globalThis as { Netlify?: { env?: { get?: (key: string) => string | undefined } } }).Netlify?.env;
+    const fromRuntime = runtimeEnv?.get?.('NETLIFY_DB_URL');
+    if (fromRuntime) {
+      return fromRuntime;
+    }
+  } catch {
+    // ignoré : on tente l'API officielle ci-dessous
+  }
+  // 3. API officielle @netlify/database.
+  try {
+    return getConnectionString();
+  } catch {
+    return undefined;
+  }
+}
+
+function configureDatabaseUrl(): void {
+  const connectionString = resolveNetlifyConnectionString();
 
   if (connectionString) {
     const url = withServerlessPoolLimit(connectionString);
