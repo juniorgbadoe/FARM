@@ -14,20 +14,12 @@ export default async () => {
   }
   try {
     const db = getDatabase();
-    const tables = await db.sql`SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename`;
-    out.tables = Array.isArray(tables) ? tables.map((row: { tablename?: string }) => row.tablename) : tables;
-    try {
-      const migrations = await db.sql`SELECT migration_name, finished_at, rolled_back_at FROM "_prisma_migrations" ORDER BY started_at`;
-      out.migrations = migrations;
-    } catch (error) {
-      out.migrationsError = error instanceof Error ? error.message : String(error);
-    }
-    try {
-      const users = await db.sql`SELECT count(*)::int AS count FROM "User"`;
-      out.userCount = users;
-    } catch (error) {
-      out.userCountError = error instanceof Error ? error.message : String(error);
-    }
+    const tables = await db.sql`SELECT schemaname, tablename FROM pg_tables WHERE schemaname NOT IN ('pg_catalog', 'information_schema') ORDER BY schemaname, tablename`;
+    out.tables = tables;
+    const schemas = await db.sql`SELECT nspname FROM pg_namespace WHERE nspname NOT LIKE 'pg_%' AND nspname <> 'information_schema' ORDER BY nspname`;
+    out.schemas = schemas;
+    const version = await db.sql`SELECT version() AS version, current_database() AS db, current_schema() AS schema, current_user AS usr`;
+    out.version = version;
   } catch (error) {
     out.dbError = error instanceof Error ? error.message : String(error);
   }
