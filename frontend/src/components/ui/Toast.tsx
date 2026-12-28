@@ -2,6 +2,7 @@ import {
   createContext,
   useCallback,
   useContext,
+  useEffect,
   useMemo,
   useState,
   type ReactNode
@@ -28,6 +29,39 @@ const icons = {
   info: Info
 };
 
+type ToastState = 'enter' | 'open' | 'leaving';
+
+function ToastCard({ item, onDismiss }: { item: ToastItem; onDismiss: (id: number) => void }) {
+  const Icon = icons[item.type];
+  const [state, setState] = useState<ToastState>('enter');
+
+  const close = useCallback(() => {
+    setState('leaving');
+    window.setTimeout(() => onDismiss(item.id), 180);
+  }, [item.id, onDismiss]);
+
+  // Enter on the next frame so the transition has a starting state to move from.
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => setState('open'));
+    return () => cancelAnimationFrame(frame);
+  }, []);
+
+  useEffect(() => {
+    const timer = window.setTimeout(close, 4000);
+    return () => window.clearTimeout(timer);
+  }, [close]);
+
+  return (
+    <div className={`toast toast-${item.type}`} role="status" data-state={state}>
+      <Icon size={20} />
+      <span>{item.message}</span>
+      <button type="button" onClick={close} aria-label="Fermer">
+        <X size={17} />
+      </button>
+    </div>
+  );
+}
+
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<ToastItem[]>([]);
 
@@ -35,14 +69,10 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     setToasts((current) => current.filter((toast) => toast.id !== id));
   }, []);
 
-  const notify = useCallback(
-    (message: string, type: ToastType = 'info') => {
-      const id = Date.now() + Math.random();
-      setToasts((current) => [...current.slice(-2), { id, message, type }]);
-      window.setTimeout(() => dismiss(id), 4000);
-    },
-    [dismiss]
-  );
+  const notify = useCallback((message: string, type: ToastType = 'info') => {
+    const id = Date.now() + Math.random();
+    setToasts((current) => [...current.slice(-2), { id, message, type }]);
+  }, []);
 
   const value = useMemo(() => ({ notify }), [notify]);
 
@@ -50,18 +80,9 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     <ToastContext.Provider value={value}>
       {children}
       <div className="toast-stack" aria-live="polite">
-        {toasts.map((toast) => {
-          const Icon = icons[toast.type];
-          return (
-            <div key={toast.id} className={`toast toast-${toast.type}`} role="status">
-              <Icon size={21} />
-              <span>{toast.message}</span>
-              <button type="button" onClick={() => dismiss(toast.id)} aria-label="Fermer">
-                <X size={17} />
-              </button>
-            </div>
-          );
-        })}
+        {toasts.map((toast) => (
+          <ToastCard key={toast.id} item={toast} onDismiss={dismiss} />
+        ))}
       </div>
     </ToastContext.Provider>
   );

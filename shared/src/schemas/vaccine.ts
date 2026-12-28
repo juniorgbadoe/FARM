@@ -1,10 +1,10 @@
 import { z } from 'zod';
-import { vaccineStatusSchema } from '../enums';
+import { careCategorySchema, vaccineStatusSchema } from '../enums';
 import { isoDateSchema, nonNegativeInt } from './common';
 
 export const createVaccineSchema = z.object({
-  diseaseName: z.string().min(2).max(100),
-  treatmentType: z.enum(['VACCINE', 'VITAMIN', 'TREATMENT']).default('VACCINE'),
+  diseaseName: z.string().min(2).max(120),
+  treatmentType: careCategorySchema.default('VACCINE'),
   dayAge: nonNegativeInt,
   scheduledDate: isoDateSchema,
   status: vaccineStatusSchema.default('SCHEDULED'),

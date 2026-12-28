@@ -5,7 +5,7 @@ PWA **offline-first** de gestion d'élevage de poulets Goliath : lots, bâtiment
 - **Frontend** : React 18 + TypeScript + Vite + Tailwind + PWA (Workbox) + Dexie (IndexedDB)
 - **Backend** : Node.js + TypeScript + Express + Prisma
 - **Base** : PostgreSQL (local en dev, **Neon** en production)
-- **Déploiement** : Frontend **Vercel** · API **Render** · DB **Neon**
+- **Déploiement** : Frontend **Netlify** · API **Render** · DB **Neon**
 
 ---
 
@@ -48,7 +48,8 @@ goliath-farm/
 ├── frontend/        # PWA React/Vite/Tailwind, Dexie, service worker
 ├── docker-compose.yml  # PostgreSQL + PgAdmin (DEV uniquement)
 ├── render.yaml      # Blueprint Render (API)
-└── vercel.json      # Build frontend pour Vercel
+├── netlify.toml     # Build + redirections SPA + en-têtes pour Netlify (PWA)
+└── vercel.json      # Build frontend pour Vercel (alternative)
 ```
 
 ---
@@ -81,6 +82,29 @@ npm run dev
 - PgAdmin (optionnel) : `docker compose up -d pgadmin` → http://localhost:5050
 
 **Compte de démo** (créé par le seed) : `demo@goliath.local` / `changeme123`, ferme **Ma Ferme Ma Passion**.
+
+### Accès depuis un autre appareil (LAN)
+
+Le serveur Vite écoute sur toutes les interfaces (`server.host: true`). Depuis un téléphone ou un autre poste du même réseau :
+
+1. Récupérer l'IPv4 du poste : `ipconfig` (ex. `192.168.1.71`).
+2. Ouvrir `http://192.168.1.71:5173`.
+3. Si l'accès est bloqué, autoriser les connexions entrantes pour Node.js / le port 5173 dans le pare-feu Windows (profil réseau courant).
+
+Les appels API passent par le proxy Vite (`/api` → `localhost:4000`), donc aucune configuration CORS supplémentaire n'est nécessaire.
+En production, `VITE_API_URL` pointe directement vers l'API Render (HTTPS) et le domaine Netlify doit figurer dans `CORS_ORIGIN`.
+
+> Le service worker et l'installation PWA exigent un contexte sécurisé (HTTPS ou `localhost`) : en HTTP sur une IP LAN, le mode hors ligne n'est pas actif. Utiliser la build déployée (Netlify, HTTPS) pour tester la PWA.
+
+### Installer la PWA sur iPhone
+
+1. Ouvrir l'application dans **Safari** (pas Chrome) : `http://<ip-du-poste>:5173`.
+2. Toucher **Partager** → **Sur l'écran d'accueil**.
+3. L'application s'ouvre ensuite en plein écran avec l'icône dédiée (`apple-touch-icon.png`).
+
+Le mode **hors ligne** (service worker) et l'installation « vraie » PWA nécessitent HTTPS : tester via la build Netlify, ou exposer le poste avec un tunnel (`cloudflared`, `ngrok`).
+
+Pour tester la build de production en local : `npm run build -w frontend` puis `npm run preview -w frontend` (accessible sur `http://<ip>:4173`).
 
 ---
 
@@ -227,10 +251,50 @@ Deux options :
   - Build : `npm ci && npm run build:shared && npm run db:generate -w backend && npm run build -w backend`
   - Start : `npm run db:deploy -w backend && node backend/dist/server.js`
   - Variables : `DATABASE_URL`, `DIRECT_URL`, `JWT_SECRET`, `JWT_REFRESH_SECRET`, `CORS_ORIGIN`, `NODE_ENV=production`, `PORT=10000`.
+  - `CORS_ORIGIN` : une ou plusieurs origines séparées par des virgules, p. ex. `https://ma-ferme.netlify.app,https://<nom>--ma-ferme.netlify.app` (ou le domaine Vercel si utilisé).
 
 Le free tier s'endort après inactivité (~30-50 s de réveil). Pour une démo, un ping périodique sur `/api/v1/health` suffit.
 
-### 3. Vercel (PWA)
+### 3. Netlify (PWA) — recommandé
+
+Le fichier `netlify.toml` à la racine contient tout le nécessaire : build du monorepo, fallback SPA `/* → /index.html 200`, en-têtes de cache pour `sw.js`, le manifeste et `/assets`.
+
+**Option A — via l'interface Netlify (GitHub) :**
+
+1. Pousser le code sur GitHub (`main`).
+2. Sur Netlify : **Add new site → Import an existing project** → choisir le dépôt.
+3. Laisser **Base directory** vide (racine du monorepo) ; Netlify lit `netlify.toml` (build `npm run build:shared && npm run build -w frontend`, sortie `frontend/dist`).
+4. **Site configuration → Environment variables** : ajouter
+   `VITE_API_URL=https://<service-api>.onrender.com/api/v1`
+   (l'URL Render de l'étape 2, sans slash final).
+5. Déployer. Récupérer l'URL fournie (ex. `https://ma-ferme.netlify.app`).
+6. Sur Render, mettre à jour `CORS_ORIGIN` de l'API avec ce domaine (voir « Important — cookies et CORS » ci-dessous).
+
+**Option B — en ligne de commande (sans passer par GitHub) :**
+
+```bash
+npx netlify-cli login            # ouvre le navigateur pour autoriser le compte
+npx netlify-cli init             # créer/lier le site (pas de build auto si demandé)
+npx netlify-cli env:set VITE_API_URL "https://<service-api>.onrender.com/api/v1"
+npx netlify-cli deploy --prod --build
+```
+
+**Option C — glisser-déposer (sans CLI) :**
+
+```bash
+$env:VITE_API_URL="https://<service-api>.onrender.com/api/v1"   # PowerShell
+npm run build:shared && npm run build -w frontend
+```
+
+Puis glisser le dossier `frontend/dist` sur https://app.netlify.com/drop (les redirections de `netlify.toml` ne s'appliquent pas en drag & drop ; le fichier `_redirects` copié dans `dist` prend le relais).
+
+**Important — cookies et CORS :**
+
+- Ajouter le domaine Netlify **et** le domaine de préversion éventuel (`https://<nom>--<site>.netlify.app`) à `CORS_ORIGIN` sur Render, séparés par des virgules.
+- En production, le refresh token utilise `SameSite=None; Secure` (déjà configuré) : les cookies cross-site fonctionnent entre Netlify (HTTPS) et Render (HTTPS). En local, le refresh se fait via le proxy Vite.
+- Vider le cache du service worker (ou recharger deux fois) après un changement de `VITE_API_URL` : la variable est figée à la compilation.
+
+### 4. Vercel (PWA, alternative)
 
 - Importer le dépôt, **Root Directory = racine du monorepo** (le `vercel.json` racine gère le build).
 - Build : `npm run build:shared && npm run build -w frontend` → sortie `frontend/dist`.

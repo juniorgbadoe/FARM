@@ -7,3 +7,6 @@ export * from './feed';
 export * from './dailyLog';
 export * from './vaccine';
 export * from './sync';
+export * from './calendar';
+export * from './careTemplate';
+export * from './population';

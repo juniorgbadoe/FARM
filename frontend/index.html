@@ -3,8 +3,14 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <meta name="theme-color" content="#15803d" />
+    <meta name="theme-color" content="#f9f9f8" />
     <link rel="icon" type="image/svg+xml" href="/icons/icon.svg" />
+    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="Ma Ferme" />
+    <meta name="format-detection" content="telephone=no" />
     <meta name="description" content="Ma Ferme Ma Passion — gestion d’élevage de poulets Goliath, même hors ligne." />
     <title>Ma Ferme Ma Passion</title>
     <script>
@@ -18,7 +24,7 @@
             localStorage.getItem('mfp_contrast') === 'true' ? 'high' : 'normal';
           document.documentElement.style.colorScheme = theme;
           var meta = document.querySelector('meta[name="theme-color"]');
-          if (meta) meta.setAttribute('content', theme === 'sombre' ? '#0b1220' : '#15803d');
+          if (meta) meta.setAttribute('content', theme === 'sombre' ? '#111110' : '#f9f9f8');
         } catch (error) {}
       })();
     </script>

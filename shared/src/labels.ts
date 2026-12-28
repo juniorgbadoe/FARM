@@ -1,4 +1,11 @@
-import type { BatchStatus, FeedType, Role, VaccineStatus } from './enums';
+import type {
+  BatchStatus,
+  CareCategory,
+  FeedType,
+  PopulationMovementType,
+  Role,
+  VaccineStatus
+} from './enums';
 
 export const ROLE_LABELS: Record<Role, string> = {
   OWNER: 'Propriétaire',
@@ -26,12 +33,19 @@ export const VACCINE_STATUS_LABELS: Record<VaccineStatus, string> = {
   SKIPPED: 'Ignoré'
 };
 
-export type TreatmentType = 'VACCINE' | 'VITAMIN' | 'TREATMENT';
+export type TreatmentType = CareCategory;
 
-export const TREATMENT_TYPE_LABELS: Record<TreatmentType, string> = {
+export const TREATMENT_TYPE_LABELS: Record<CareCategory, string> = {
   VACCINE: 'Vaccin',
   VITAMIN: 'Vitamine',
-  TREATMENT: 'Traitement'
+  TREATMENT: 'Traitement',
+  CARE: 'Entretien'
+};
+
+export const POPULATION_MOVEMENT_LABELS: Record<PopulationMovementType, string> = {
+  SALE: 'Vente',
+  DEATH: 'Décès',
+  LOSS: 'Perte'
 };
 
 export function translate<T extends string>(labels: Record<T, string>, value: string): string {

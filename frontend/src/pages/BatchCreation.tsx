@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
-import { Check, ChevronRight, Info } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
+import { Bird, Check, ChevronRight, Egg, Info } from 'lucide-react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Button } from '../components/ui/Button';
 import { Field, SelectField } from '../components/ui/Field';
 import { SectionTitle } from '../components/ui/SectionTitle';
@@ -17,6 +17,8 @@ export function BatchCreation() {
   const { notify } = useToast();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const [params] = useSearchParams();
+  const startExisting = params.get('existing') === '1';
 
   const houses = useQuery({
     queryKey: ['houses', farmId],
@@ -25,10 +27,11 @@ export function BatchCreation() {
   });
 
   const [step, setStep] = useState(1);
+  const [existing, setExisting] = useState(startExisting);
   const [code, setCode] = useState('');
   const [houseId, setHouseId] = useState('');
-  const [breed, setBreed] = useState('Goliath');
-  const [initialCount, setInitialCount] = useState('500');
+  const [breed, setBreed] = useState(startExisting ? 'Poule' : 'Goliath');
+  const [initialCount, setInitialCount] = useState(startExisting ? '12' : '500');
   const [arrivalDate, setArrivalDate] = useState(todayISO());
   const [hatchDate, setHatchDate] = useState(todayISO());
   const [loading, setLoading] = useState(false);
@@ -41,15 +44,35 @@ export function BatchCreation() {
     navigate(-1);
   }
 
+  function toggleMode(nextExisting: boolean) {
+    if (nextExisting === existing) return;
+    setExisting(nextExisting);
+    // Bascule les valeurs par défaut sans écraser une saisie personnalisée.
+    setBreed((prev) => {
+      if (nextExisting && prev === 'Goliath') return 'Poule';
+      if (!nextExisting && prev === 'Poule') return 'Goliath';
+      return prev;
+    });
+    setInitialCount((prev) => {
+      if (nextExisting && prev === '500') return '12';
+      if (!nextExisting && prev === '12') return '500';
+      return prev;
+    });
+  }
+
   function continueToRecap() {
-    if (
-      !code.trim() ||
-      !breed.trim() ||
-      Number(initialCount) <= 0 ||
-      !hatchDate ||
-      !arrivalDate
-    ) {
-      notify('Renseignez le code, la race, l’effectif et les dates.', 'error');
+    const count = Number(initialCount);
+    if (!code.trim() || breed.trim().length < 2 || !Number.isInteger(count) || count <= 0) {
+      notify(
+        existing
+          ? 'Renseignez le nom du groupe, le type d’animaux et le nombre de sujets.'
+          : 'Renseignez le code, la race, l’effectif et les dates.',
+        'error'
+      );
+      return;
+    }
+    if (!existing && (!hatchDate || !arrivalDate)) {
+      notify('Renseignez les dates d’éclosion et d’arrivée.', 'error');
       return;
     }
     setStep(2);
@@ -66,15 +89,26 @@ export function BatchCreation() {
         code: code.trim(),
         breed: breed.trim(),
         initialCount: Number(initialCount),
-        hatchDate,
-        arrivalDate,
         houseId: houseId || undefined,
-        status: 'BROODING'
+        status: existing ? 'GROWING' : 'BROODING',
+        existing,
+        ...(existing
+          ? { arrivalDate: arrivalDate || undefined }
+          : { hatchDate, arrivalDate })
       });
-      await queryClient.invalidateQueries({ queryKey: ['batches', farmId] });
-      await queryClient.invalidateQueries({ queryKey: ['dashboard', farmId] });
-      notify('Lot créé', 'success');
-      navigate(`/batches/${batch.id}`);
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['batches', farmId] }),
+        queryClient.invalidateQueries({ queryKey: ['dashboard', farmId] }),
+        queryClient.invalidateQueries({ queryKey: ['calendar', farmId] }),
+        queryClient.invalidateQueries({ queryKey: ['population', farmId] })
+      ]);
+      if (existing) {
+        notify('Animaux ajoutés au cheptel', 'success');
+        navigate(`/population/${batch.id}`, { state: { from: '/population' } });
+      } else {
+        notify('Lot créé', 'success');
+        navigate(`/batches/${batch.id}`);
+      }
     } catch (error) {
       notify(errorMessage(error), 'error');
     } finally {
@@ -82,9 +116,32 @@ export function BatchCreation() {
     }
   }
 
+  const houseLabel =
+    houses.data?.find((house) => house.id === houseId)?.name ?? 'Aucun';
+  const recapRows: Array<[string, string]> = existing
+    ? [
+        ['Nom du groupe', code],
+        ['Type d’animaux', breed],
+        ['Animaux présents', `${initialCount} sujets`],
+        ['Bâtiment', houseLabel],
+        ['Présents depuis', formatDate(arrivalDate || todayISO())]
+      ]
+    : [
+        ['Code', code],
+        ['Race', breed],
+        ['Effectif initial', `${initialCount} sujets`],
+        ['Bâtiment', houseLabel],
+        ['Éclosion', formatDate(hatchDate)],
+        ['Arrivée', formatDate(arrivalDate)]
+      ];
+
   return (
     <>
-      <SubHeader title="Nouveau lot" subtitle={`Étape ${step} sur 2`} onBack={goBack} />
+      <SubHeader
+        title={existing ? 'Animaux existants' : 'Nouveau lot'}
+        subtitle={`Étape ${step} sur 2`}
+        onBack={goBack}
+      />
       <div className="step-progress">
         <span className="done" />
         <span className={step === 2 ? 'done' : ''} />
@@ -92,13 +149,41 @@ export function BatchCreation() {
 
       {step === 1 ? (
         <section className="form-card create-form">
-          <SectionTitle eyebrow="Identification" title="Informations du lot" />
+          <div className="segmented create-mode" role="group" aria-label="Type d’enregistrement">
+            <button
+              type="button"
+              className={!existing ? 'active' : ''}
+              aria-pressed={!existing}
+              onClick={() => toggleMode(false)}
+            >
+              <Egg size={16} />
+              Nouveau lot
+            </button>
+            <button
+              type="button"
+              className={existing ? 'active' : ''}
+              aria-pressed={existing}
+              onClick={() => toggleMode(true)}
+            >
+              <Bird size={16} />
+              Animaux existants
+            </button>
+          </div>
+
+          <SectionTitle
+            eyebrow={existing ? 'Déjà à la ferme' : 'Identification'}
+            title={existing ? 'Votre groupe d’animaux' : 'Informations du lot'}
+          />
           <Field
-            label="Code du lot"
+            label={existing ? 'Nom du groupe' : 'Code du lot'}
             value={code}
             onChange={(event) => setCode(event.target.value)}
-            placeholder="GOL-2026-02"
-            help="Le code doit être unique dans cette ferme."
+            placeholder={existing ? 'Poules pondeuses' : 'GOL-2026-02'}
+            help={
+              existing
+                ? 'Ce nom doit être unique dans cette ferme.'
+                : 'Le code doit être unique dans cette ferme.'
+            }
             required
           />
           <SelectField
@@ -117,52 +202,57 @@ export function BatchCreation() {
             }
           />
           <Field
-            label="Race"
+            label={existing ? 'Type d’animaux' : 'Race'}
             value={breed}
             onChange={(event) => setBreed(event.target.value)}
+            placeholder={existing ? 'Poule, poule pondeuse, canard…' : undefined}
+            help={existing ? 'Ex. Poule, poule pondeuse, canard, dinde.' : undefined}
             required
           />
           <Field
-            label="Effectif initial"
+            label={existing ? 'Animaux présents actuellement' : 'Effectif initial'}
             value={initialCount}
             onChange={(event) => setInitialCount(event.target.value)}
             type="number"
             min={1}
+            step="1"
+            inputMode="numeric"
             unit="sujets"
             required
           />
-          <div className="two-cols">
+          {existing ? (
             <Field
-              label="Date d’éclosion"
-              value={hatchDate}
-              onChange={(event) => setHatchDate(event.target.value)}
-              type="date"
-              required
-            />
-            <Field
-              label="Date d’arrivée"
+              label="Présents depuis"
               value={arrivalDate}
               onChange={(event) => setArrivalDate(event.target.value)}
               type="date"
-              required
+              max={todayISO()}
+              help="Date approximative. Laissez la date du jour si vous ne la connaissez pas."
             />
-          </div>
+          ) : (
+            <div className="two-cols">
+              <Field
+                label="Date d’éclosion"
+                value={hatchDate}
+                onChange={(event) => setHatchDate(event.target.value)}
+                type="date"
+                required
+              />
+              <Field
+                label="Date d’arrivée"
+                value={arrivalDate}
+                onChange={(event) => setArrivalDate(event.target.value)}
+                type="date"
+                required
+              />
+            </div>
+          )}
         </section>
       ) : (
         <section className="form-card">
           <SectionTitle eyebrow="Vérification" title="Récapitulatif" />
           <div className="recap-list">
-            {[
-              ['Code', code],
-              ['Race', breed],
-              ['Effectif initial', `${initialCount} sujets`],
-              [
-                'Bâtiment',
-                houses.data?.find((house) => house.id === houseId)?.name ?? 'Aucun'
-              ],
-              ['Éclosion', formatDate(hatchDate)],
-              ['Arrivée', formatDate(arrivalDate)]
-            ].map(([label, value]) => (
+            {recapRows.map(([label, value]) => (
               <div key={label}>
                 <span>{label}</span>
                 <strong>{value}</strong>
@@ -171,7 +261,11 @@ export function BatchCreation() {
           </div>
           <div className="info-box">
             <Info size={20} />
-            <span>Le calendrier de prophylaxie Goliath sera créé automatiquement.</span>
+            <span>
+              {existing
+                ? 'Aucun calendrier poussin automatique : ce groupe est déjà présent à la ferme. Vous pourrez ajouter des soins depuis l’onglet Entretien.'
+                : 'Le calendrier d’entretien (modèle de la ferme) sera créé automatiquement.'}
+            </span>
           </div>
         </section>
       )}
@@ -187,7 +281,7 @@ export function BatchCreation() {
           loading={loading}
           onClick={step === 1 ? continueToRecap : () => void handleCreate()}
         >
-          {step === 1 ? 'Continuer' : 'Créer le lot'}
+          {step === 1 ? 'Continuer' : existing ? 'Ajouter les animaux' : 'Créer le lot'}
         </Button>
       </div>
     </>

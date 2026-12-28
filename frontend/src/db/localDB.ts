@@ -11,6 +11,7 @@ export interface LocalBatch {
   hatchDate: string;
   arrivalDate: string;
   status: string;
+  isExisting?: boolean;
   updatedAt: number;
 }
 

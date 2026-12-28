@@ -63,7 +63,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     root.style.colorScheme = resolvedTheme;
     document
       .querySelector('meta[name="theme-color"]')
-      ?.setAttribute('content', resolvedTheme === 'sombre' ? '#0b1220' : '#15803d');
+      ?.setAttribute('content', resolvedTheme === 'sombre' ? '#111110' : '#f9f9f8');
   }, [resolvedTheme, highContrast]);
 
   const setTheme = useCallback((value: ThemePreference) => setThemeState(value), []);

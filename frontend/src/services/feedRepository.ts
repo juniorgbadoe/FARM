@@ -1,5 +1,6 @@
+import axios from 'axios';
 import type { CreateFeedInput, FeedDTO } from '@goliath/shared';
-import { api } from '../config/api';
+import { api, errorMessage } from '../config/api';
 import { db, type LocalFeed } from '../db/localDB';
 import { enqueue } from '../db/syncQueue';
 import { syncPending } from './syncRepository';
@@ -56,8 +57,17 @@ export async function restockFeed(
         })
         .first();
       if (queue?.id) await db.syncQueue.delete(queue.id);
-    } catch {
-      await syncPending();
+    } catch (error) {
+      const outcome = await syncPending();
+      if (outcome.rejected > 0) {
+        throw new Error(outcome.errors[0] ?? 'Réapprovisionnement refusé par le serveur');
+      }
+      const status = axios.isAxiosError(error) ? (error.response?.status ?? 0) : 0;
+      // Erreur définitive (accès refusé, stock introuvable…) : on la remonte.
+      if (status >= 400 && status < 500 && status !== 401 && status !== 408 && status !== 429) {
+        throw new Error(errorMessage(error));
+      }
+      // Sinon (réseau coupé) : le réapprovisionnement reste en file d'attente.
     }
   }
 }

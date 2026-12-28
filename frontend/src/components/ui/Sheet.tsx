@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { X } from 'lucide-react';
 import { cn } from '../../utils/cn';
 
@@ -12,9 +12,26 @@ interface SheetProps {
 
 export function Sheet({ open, onClose, title, children, className }: SheetProps) {
   const sheetRef = useRef<HTMLDivElement>(null);
+  const [mounted, setMounted] = useState(open);
+  const [visible, setVisible] = useState(false);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
+  // Enter on the next frame, then keep the node mounted long enough to exit.
+  useEffect(() => {
+    if (open) {
+      setMounted(true);
+      const frame = requestAnimationFrame(() => setVisible(true));
+      return () => cancelAnimationFrame(frame);
+    }
+
+    setVisible(false);
+    const timer = window.setTimeout(() => setMounted(false), 260);
+    return () => window.clearTimeout(timer);
+  }, [open]);
 
   useEffect(() => {
-    if (!open) return;
+    if (!mounted) return;
 
     const previous = document.activeElement as HTMLElement | null;
     const node = sheetRef.current;
@@ -29,7 +46,7 @@ export function Sheet({ open, onClose, title, children, className }: SheetProps)
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         event.preventDefault();
-        onClose();
+        onCloseRef.current();
         return;
       }
       if (event.key !== 'Tab' || !focusable || focusable.length === 0) return;
@@ -51,12 +68,18 @@ export function Sheet({ open, onClose, title, children, className }: SheetProps)
       document.body.style.overflow = previousOverflow;
       previous?.focus();
     };
-  }, [open, onClose]);
+  }, [mounted]);
 
-  if (!open) return null;
+  if (!mounted) return null;
 
   return (
-    <div className="sheet-layer" role="dialog" aria-modal="true" aria-label={title}>
+    <div
+      className="sheet-layer"
+      data-state={visible ? 'open' : 'closed'}
+      role="dialog"
+      aria-modal="true"
+      aria-label={title}
+    >
       <button type="button" className="sheet-backdrop" aria-label="Fermer" onClick={onClose} />
       <div className={cn('sheet', className)} ref={sheetRef}>
         <div className="sheet-handle" />

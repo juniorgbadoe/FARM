@@ -1,7 +1,14 @@
+import axios from 'axios';
 import type { SyncResult } from '@goliath/shared';
-import { api } from '../config/api';
+import { api, errorMessage } from '../config/api';
 import { db, type LocalDailyLog } from '../db/localDB';
 import { markSynced } from '../db/syncQueue';
+
+export interface SyncOutcome {
+  synced: number;
+  rejected: number;
+  errors: string[];
+}
 
 function toPayload(log: LocalDailyLog) {
   return {
@@ -21,14 +28,19 @@ function toPayload(log: LocalDailyLog) {
   };
 }
 
+/** Une erreur HTTP 4xx est définitive : inutile de réessayer indéfiniment. */
+function isPermanentFailure(error: unknown): boolean {
+  if (!axios.isAxiosError(error)) return false;
+  const status = error.response?.status ?? 0;
+  return status >= 400 && status < 500 && status !== 401 && status !== 408 && status !== 429;
+}
+
 let syncing = false;
 
-export async function syncPending(): Promise<{ synced: number; rejected: number }> {
-  if (syncing) return { synced: 0, rejected: 0 };
+export async function syncPending(): Promise<SyncOutcome> {
+  const outcome: SyncOutcome = { synced: 0, rejected: 0, errors: [] };
+  if (syncing) return outcome;
   syncing = true;
-
-  let synced = 0;
-  let rejected = 0;
 
   try {
     const items = await db.syncQueue.orderBy('createdAt').toArray();
@@ -43,15 +55,18 @@ export async function syncPending(): Promise<{ synced: number; rejected: number 
 
       try {
         const { data } = await api.post<{ results: SyncResult[] }>('/sync', { logs });
+        const rejectedLogs: LocalDailyLog[] = [];
 
         data.results.forEach((result, index) => {
           const item = chunk[index];
           if (!item) return;
           const localLog = item.payload as LocalDailyLog;
           if (result.status === 'rejected') {
-            rejected += 1;
+            outcome.rejected += 1;
+            outcome.errors.push(result.error ?? 'Saisie refusée par le serveur');
+            rejectedLogs.push(localLog);
           } else {
-            synced += 1;
+            outcome.synced += 1;
             void markSynced(localLog.id, result.id);
           }
         });
@@ -59,7 +74,13 @@ export async function syncPending(): Promise<{ synced: number; rejected: number 
         for (const item of chunk) {
           if (item.id) await db.syncQueue.delete(item.id);
         }
+        // Une saisie refusée ne doit pas rester « en attente » : on la retire des
+        // données locales pour ne pas la faire réapparaître dans le calendrier.
+        for (const log of rejectedLogs) {
+          await db.dailyLogs.delete(log.id);
+        }
       } catch {
+        // Erreur réseau ou serveur : on garde la file pour réessayer plus tard.
         break;
       }
     }
@@ -72,10 +93,16 @@ export async function syncPending(): Promise<{ synced: number; rejected: number 
             `/farms/${payload.farmId}/batches/${payload.batchId}/logs/${payload.id}`
           );
         }
-        synced += 1;
+        outcome.synced += 1;
         if (item.id) await db.syncQueue.delete(item.id);
-      } catch {
-        rejected += 1;
+      } catch (error) {
+        if (isPermanentFailure(error)) {
+          outcome.rejected += 1;
+          outcome.errors.push(errorMessage(error));
+          if (item.id) await db.syncQueue.delete(item.id);
+        } else {
+          break;
+        }
       }
     }
 
@@ -85,14 +112,20 @@ export async function syncPending(): Promise<{ synced: number; rejected: number 
         await api.post(`/farms/${payload.farmId}/feed/${payload.feedId}/restock`, {
           quantityKg: payload.quantityKg
         });
-        synced += 1;
+        outcome.synced += 1;
         if (item.id) await db.syncQueue.delete(item.id);
-      } catch {
-        rejected += 1;
+      } catch (error) {
+        if (isPermanentFailure(error)) {
+          outcome.rejected += 1;
+          outcome.errors.push(errorMessage(error));
+          if (item.id) await db.syncQueue.delete(item.id);
+        } else {
+          break;
+        }
       }
     }
 
-    return { synced, rejected };
+    return outcome;
   } finally {
     syncing = false;
   }

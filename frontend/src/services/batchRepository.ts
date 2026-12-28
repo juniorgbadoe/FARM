@@ -14,6 +14,7 @@ function toLocal(batch: BatchDTO): LocalBatch {
     hatchDate: batch.hatchDate,
     arrivalDate: batch.arrivalDate,
     status: batch.status,
+    isExisting: batch.isExisting,
     updatedAt: Date.now()
   };
 }

@@ -1,0 +1,43 @@
+# Déploiement de la PWA « Ma Ferme Ma Passion » sur Netlify.
+# L'API Express/Prisma reste hébergée séparément (Render, voir render.yaml).
+#
+# Variables d'environnement à définir dans Netlify (Site configuration > Environment variables) :
+#   VITE_API_URL = https://<service-api>.onrender.com/api/v1
+# Et côté API, ajouter le domaine Netlify à CORS_ORIGIN
+#   (ex. CORS_ORIGIN=https://ma-ferme.netlify.app)
+
+[build]
+  # Root directory : racine du monorepo (pas frontend/)
+  command = "npm run build:shared && npm run build -w frontend"
+  publish = "frontend/dist"
+
+[build.environment]
+  NODE_VERSION = "22"
+  # Vite et ses plugins sont des devDependencies : forcer leur installation.
+  NPM_FLAGS = "--include=dev"
+
+# SPA React Router : toutes les routes inconnues renvoient index.html.
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200
+
+# Le service worker et le manifeste PWA changent à chaque build :
+# le navigateur doit toujours revalider ces fichiers.
+[[headers]]
+  for = "/sw.js"
+  [headers.values]
+    Cache-Control = "no-cache, no-store, must-revalidate"
+    Service-Worker-Allowed = "/"
+
+[[headers]]
+  for = "/manifest.webmanifest"
+  [headers.values]
+    Cache-Control = "no-cache"
+    Content-Type = "application/manifest+json"
+
+# Les fichiers de /assets contiennent un hash dans leur nom : cache long.
+[[headers]]
+  for = "/assets/*"
+  [headers.values]
+    Cache-Control = "public, max-age=31536000, immutable"

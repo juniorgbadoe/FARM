@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import {
+  BookOpen,
   Check,
   ChevronRight,
   Eye,
@@ -14,6 +15,7 @@ import {
   Wifi,
   WifiOff
 } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import { ROLE_LABELS, translate } from '@goliath/shared';
 import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
@@ -42,6 +44,13 @@ function initials(name: string): string {
     .slice(0, 2)
     .map((part) => part[0]?.toUpperCase())
     .join('');
+}
+
+const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent);
+
+function isStandalone(): boolean {
+  const iosStandalone = (navigator as Navigator & { standalone?: boolean }).standalone === true;
+  return window.matchMedia('(display-mode: standalone)').matches || iosStandalone;
 }
 
 export function Settings() {
@@ -85,17 +94,25 @@ export function Settings() {
   }
 
   async function handleInstall() {
-    if (!installPrompt) {
-      notify('Utilisez le menu du navigateur pour installer l’application.');
+    if (isStandalone()) {
+      notify('L’application est déjà installée.', 'info');
       return;
     }
-    await installPrompt.prompt();
-    const choice = await installPrompt.userChoice;
-    setInstallPrompt(null);
-    notify(
-      choice.outcome === 'accepted' ? 'Application installée' : 'Installation annulée',
-      choice.outcome === 'accepted' ? 'success' : 'info'
-    );
+    if (installPrompt) {
+      await installPrompt.prompt();
+      const choice = await installPrompt.userChoice;
+      setInstallPrompt(null);
+      notify(
+        choice.outcome === 'accepted' ? 'Application installée' : 'Installation annulée',
+        choice.outcome === 'accepted' ? 'success' : 'info'
+      );
+      return;
+    }
+    if (isIOS) {
+      notify('Dans Safari : bouton Partager, puis « Sur l’écran d’accueil ».', 'info');
+      return;
+    }
+    notify('Ouvrez le menu du navigateur, puis « Installer l’application ».', 'info');
   }
 
   return (
@@ -194,6 +211,22 @@ export function Settings() {
       </section>
 
       <section className="settings-section">
+        <SectionTitle eyebrow="Élevage" title="Modèle d’entretien" />
+        <div className="setting-card">
+          <Link to="/care-template" state={{ from: '/settings' }} className="setting-row">
+            <span className="setting-icon success">
+              <BookOpen size={20} />
+            </span>
+            <div>
+              <strong>Programme des lots</strong>
+              <span>Vaccins, soins et tâches repris par chaque nouveau lot</span>
+            </div>
+            <ChevronRight size={20} />
+          </Link>
+        </div>
+      </section>
+
+      <section className="settings-section">
         <SectionTitle eyebrow="Interface" title="Apparence" />
         <div className="setting-card appearance-card">
           <div className="theme-options">
@@ -237,10 +270,20 @@ export function Settings() {
           </div>
           <div>
             <strong>Installer Ma Ferme Ma Passion</strong>
-            <span>Accès rapide depuis votre écran d’accueil, même hors ligne.</span>
+            <span>
+              {isStandalone()
+                ? 'Application installée sur cet appareil.'
+                : isIOS
+                  ? 'Dans Safari : bouton Partager, puis « Sur l’écran d’accueil ».'
+                  : 'Accès rapide depuis votre écran d’accueil, même hors ligne.'}
+            </span>
           </div>
-          <Button variant="secondary" onClick={() => void handleInstall()}>
-            Installer
+          <Button
+            variant="secondary"
+            onClick={() => void handleInstall()}
+            disabled={isStandalone()}
+          >
+            {isStandalone() ? 'Installée' : 'Installer'}
           </Button>
         </div>
       </section>

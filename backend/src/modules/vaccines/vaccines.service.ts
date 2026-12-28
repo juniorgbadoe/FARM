@@ -68,3 +68,18 @@ export async function updateVaccine(
   });
   return serializeVaccine(vaccine);
 }
+
+export async function deleteVaccine(farmId: string, batchId: string, vaccineId: string) {
+  await assertBatch(farmId, batchId);
+  const existing = await prisma.vaccinationSchedule.findFirst({
+    where: { id: vaccineId, batchId }
+  });
+  if (!existing) throw notFound('Événement de prophylaxie introuvable');
+  await prisma.vaccinationSchedule.delete({ where: { id: vaccineId } });
+}
+
+export async function deleteAllVaccines(farmId: string, batchId: string) {
+  await assertBatch(farmId, batchId);
+  const result = await prisma.vaccinationSchedule.deleteMany({ where: { batchId } });
+  return result.count;
+}

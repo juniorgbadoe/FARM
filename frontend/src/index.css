@@ -4,7 +4,7 @@
 
 body {
   @apply antialiased;
-  font-family: 'Manrope Variable', 'Manrope', system-ui, sans-serif;
+  font-family: 'Inter Variable', 'Inter', ui-sans-serif, system-ui, sans-serif;
 }
 
 #root {
@@ -13,6 +13,6 @@ body {
 
 @layer components {
   .input {
-    @apply w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 outline-none transition focus:border-brand-600 focus:ring-2 focus:ring-brand-100;
+    @apply w-full rounded-xl border border-[#d4d3ce] bg-[#fdfdfc] px-3 py-2.5 text-sm text-[#21201c] outline-none transition placeholder:text-[#8a8983] focus:border-[#2e7d55] focus:ring-2 focus:ring-[#2e7d55]/15;
   }
 }

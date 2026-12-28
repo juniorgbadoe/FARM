@@ -34,6 +34,12 @@ enum VaccineStatus {
   SKIPPED
 }
 
+enum PopulationMovementType {
+  SALE
+  DEATH
+  LOSS
+}
+
 model User {
   id            String        @id @default(uuid()) @db.Uuid
   email         String        @unique
@@ -45,13 +51,15 @@ model User {
 }
 
 model Farm {
-  id        String          @id @default(uuid()) @db.Uuid
-  name      String
-  createdAt DateTime        @default(now())
-  members   FarmMember[]
-  houses    House[]
-  batches   Batch[]
-  feeds     FeedInventory[]
+  id                 String             @id @default(uuid()) @db.Uuid
+  name               String
+  careTemplateSeeded Boolean            @default(false)
+  createdAt          DateTime           @default(now())
+  members            FarmMember[]
+  houses             House[]
+  batches            Batch[]
+  feeds              FeedInventory[]
+  careTasks          CareTemplateTask[]
 }
 
 model FarmMember {
@@ -89,14 +97,31 @@ model Batch {
   hatchDate    DateTime @db.Date
   arrivalDate  DateTime @db.Date
   status       BatchStatus @default(BROODING)
+  /** Groupe d'animaux déjà présents à la ferme lors de son enregistrement. */
+  isExisting   Boolean  @default(false)
   createdAt    DateTime @default(now())
   farm         Farm     @relation(fields: [farmId], references: [id], onDelete: Cascade)
   house        House?   @relation(fields: [houseId], references: [id], onDelete: SetNull)
   logs         DailyLog[]
   vaccines     VaccinationSchedule[]
+  movements    PopulationMovement[]
 
   @@unique([farmId, code])
   @@index([farmId, status])
+}
+
+/** Sortie d'effectif enregistrée manuellement : vente, décès ou perte. */
+model PopulationMovement {
+  id           String                 @id @default(uuid()) @db.Uuid
+  batchId      String                 @db.Uuid
+  type         PopulationMovementType
+  quantity     Int
+  movementDate DateTime               @db.Date
+  note         String?
+  createdAt    DateTime               @default(now())
+  batch        Batch                  @relation(fields: [batchId], references: [id], onDelete: Cascade)
+
+  @@index([batchId, movementDate])
 }
 
 model FeedInventory {
@@ -152,6 +177,19 @@ model VaccinationSchedule {
   batch         Batch         @relation(fields: [batchId], references: [id], onDelete: Cascade)
 
   @@index([batchId, scheduledDate])
+}
+
+model CareTemplateTask {
+  id        String   @id @default(uuid()) @db.Uuid
+  farmId    String   @db.Uuid
+  dayAge    Int
+  title     String
+  category  String   @default("CARE")
+  notes     String?
+  createdAt DateTime @default(now())
+  farm      Farm     @relation(fields: [farmId], references: [id], onDelete: Cascade)
+
+  @@index([farmId, dayAge])
 }
 
 model RefreshToken {

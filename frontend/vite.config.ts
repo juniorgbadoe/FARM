@@ -13,17 +13,36 @@ export default defineConfig({
     react(),
     VitePWA({
       registerType: 'autoUpdate',
-      includeAssets: ['icons/icon.svg'],
+      includeAssets: ['icons/icon.svg', 'icons/apple-touch-icon.png'],
       manifest: {
         name: 'Ma Ferme Ma Passion',
         short_name: 'Ma Ferme',
         description: 'Gestion d’élevage de poulets Goliath, même hors connexion',
-        theme_color: '#15803d',
-        background_color: '#f5f7f5',
+        theme_color: '#1c1b18',
+        background_color: '#f9f9f8',
         display: 'standalone',
         start_url: '/',
+        scope: '/',
         lang: 'fr',
         icons: [
+          {
+            src: '/icons/icon-192.png',
+            sizes: '192x192',
+            type: 'image/png',
+            purpose: 'any'
+          },
+          {
+            src: '/icons/icon-512.png',
+            sizes: '512x512',
+            type: 'image/png',
+            purpose: 'any'
+          },
+          {
+            src: '/icons/icon-maskable-512.png',
+            sizes: '512x512',
+            type: 'image/png',
+            purpose: 'maskable'
+          },
           {
             src: '/icons/icon.svg',
             sizes: 'any',
@@ -67,12 +86,19 @@ export default defineConfig({
     }
   },
   server: {
+    host: true,
     port: 5173,
+    strictPort: true,
     proxy: {
       '/api': {
         target: 'http://localhost:4000',
         changeOrigin: true
       }
     }
+  },
+  preview: {
+    host: true,
+    port: 4173,
+    strictPort: true
   }
 });

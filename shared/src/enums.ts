@@ -21,3 +21,13 @@ export const feedTypeSchema = z.enum(FEED_TYPES);
 export const VACCINE_STATUSES = ['SCHEDULED', 'ADMINISTERED', 'SKIPPED'] as const;
 export type VaccineStatus = (typeof VACCINE_STATUSES)[number];
 export const vaccineStatusSchema = z.enum(VACCINE_STATUSES);
+
+/** Catégories d'événements d'entretien (vaccins, soins, traitements, tâches libres). */
+export const CARE_CATEGORIES = ['VACCINE', 'VITAMIN', 'TREATMENT', 'CARE'] as const;
+export type CareCategory = (typeof CARE_CATEGORIES)[number];
+export const careCategorySchema = z.enum(CARE_CATEGORIES);
+
+/** Sorties d'effectif enregistrées pour un groupe d'animaux. */
+export const POPULATION_MOVEMENT_TYPES = ['SALE', 'DEATH', 'LOSS'] as const;
+export type PopulationMovementType = (typeof POPULATION_MOVEMENT_TYPES)[number];
+export const populationMovementTypeSchema = z.enum(POPULATION_MOVEMENT_TYPES);

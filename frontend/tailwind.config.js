@@ -5,16 +5,16 @@ export default {
   theme: {
     extend: {
       fontFamily: {
-        sans: ['Manrope Variable', 'Manrope', 'system-ui', 'sans-serif']
+        sans: ['Inter Variable', 'Inter', 'ui-sans-serif', 'system-ui', 'sans-serif']
       },
       colors: {
         brand: {
-          50: '#f0fdf4',
-          100: '#dcfce7',
-          500: '#22c55e',
-          600: '#16a34a',
-          700: '#15803d',
-          800: '#166534'
+          50: '#e7f1ea',
+          100: '#d3e7db',
+          500: '#2e7d55',
+          600: '#276b49',
+          700: '#1d5c3b',
+          800: '#164832'
         }
       }
     }

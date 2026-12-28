@@ -1,8 +1,10 @@
+import type { CareCategory, PopulationMovementType } from '@goliath/shared';
 import type {
   Batch,
   DailyLog,
   FeedInventory,
   House,
+  PopulationMovement,
   VaccinationSchedule
 } from '@prisma/client';
 
@@ -41,7 +43,8 @@ export function serializeBatch(batch: Batch) {
     currentCount: batch.currentCount,
     hatchDate: dateOnly(batch.hatchDate),
     arrivalDate: dateOnly(batch.arrivalDate),
-    status: batch.status
+    status: batch.status,
+    isExisting: batch.isExisting
   };
 }
 
@@ -74,12 +77,24 @@ export function serializeLog(log: DailyLog) {
   };
 }
 
+export function serializeMovement(movement: PopulationMovement) {
+  return {
+    id: movement.id,
+    batchId: movement.batchId,
+    type: movement.type as PopulationMovementType,
+    quantity: movement.quantity,
+    date: dateOnly(movement.movementDate),
+    note: movement.note,
+    createdAt: movement.createdAt.toISOString()
+  };
+}
+
 export function serializeVaccine(vaccine: VaccinationSchedule) {
   return {
     id: vaccine.id,
     batchId: vaccine.batchId,
     diseaseName: vaccine.diseaseName,
-    treatmentType: vaccine.treatmentType,
+    treatmentType: vaccine.treatmentType as CareCategory,
     dayAge: vaccine.dayAge,
     scheduledDate: dateOnly(vaccine.scheduledDate),
     status: vaccine.status,

@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
-import { useState, type FormEvent } from 'react';
+import { useState, type CSSProperties, type FormEvent } from 'react';
 import {
+  Bird,
   Check,
   ChevronRight,
   Egg,
@@ -15,12 +16,7 @@ import {
   type LucideIcon
 } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
-import {
-  BATCH_STATUS_LABELS,
-  translate,
-  type BatchDTO,
-  type DashboardDTO
-} from '@goliath/shared';
+import type { BatchDTO, DashboardDTO } from '@goliath/shared';
 import { Header } from '../components/common/Header';
 import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
@@ -33,11 +29,13 @@ import { useToast } from '../components/ui/Toast';
 import { errorMessage } from '../config/api';
 import { useAuth } from '../hooks/useAuth';
 import { useBatches } from '../hooks/useBatches';
+import { useDailyEntry } from '../hooks/useDailyEntry';
 import { useSelectedFarm } from '../hooks/useSelectedFarm';
 import { useSync } from '../hooks/useSync';
 import { listHouses } from '../services/batchRepository';
 import { getDashboard } from '../services/dashboardRepository';
 import { createFarm } from '../services/farmRepository';
+import { batchStatusMeta } from '../utils/batchUtils';
 import { ageInDays, formatDate, formatNumber, todayISO } from '../utils/dateUtils';
 
 const alertTone: Record<string, string> = {
@@ -51,6 +49,7 @@ export function Dashboard() {
   const { farms, farmId, setFarmId } = useSelectedFarm();
   const { online } = useSync();
   const { notify } = useToast();
+  const { openEntry } = useDailyEntry();
   const navigate = useNavigate();
 
   const [farmSheet, setFarmSheet] = useState(false);
@@ -205,20 +204,21 @@ export function Dashboard() {
                 eyebrow="Priorités"
                 title="Alertes"
                 action={
-                  <Link className="text-btn" to="/entry">
+                  <button type="button" className="text-btn" onClick={() => openEntry()}>
                     Agir <ChevronRight size={16} />
-                  </Link>
+                  </button>
                 }
               />
               <div className="alert-stack">
                 {data.alerts.map((alert, index) => (
                   <AlertCard
                     key={`${alert.title}-${index}`}
+                    index={index}
                     tone={alertTone[alert.type] ?? 'info'}
                     title={alert.title}
                     text={alert.message}
                     onClick={() =>
-                      alert.type === 'INFO' ? notify(alert.message) : navigate('/entry')
+                      alert.type === 'INFO' ? notify(alert.message) : openEntry()
                     }
                   />
                 ))}
@@ -241,54 +241,67 @@ export function Dashboard() {
               eyebrow="En cours"
               title="Vos lots"
               action={
-                <Link className="text-btn" to="/batches/new">
-                  Nouveau <ChevronRight size={16} />
-                </Link>
+                <span className="section-actions">
+                  <Link className="text-btn" to="/population">
+                    Cheptel <ChevronRight size={16} />
+                  </Link>
+                  <Link className="text-btn" to="/batches/new">
+                    Nouveau <ChevronRight size={16} />
+                  </Link>
+                </span>
               }
             />
             {batches.data && batches.data.length > 0 ? (
-              batches.data.map((batch) => (
-                <button
-                  type="button"
-                  className="lot-card"
-                  key={batch.id}
-                  onClick={() => navigate(`/batches/${batch.id}`)}
-                >
-                  <div className="lot-card-top">
-                    <div className="lot-symbol">
-                      <Egg size={24} />
+              batches.data.map((batch, index) => {
+                const statusMeta = batchStatusMeta(batch.status, {
+                  isExisting: batch.isExisting,
+                  currentCount: batch.currentCount
+                });
+                const LotIcon = batch.isExisting ? Bird : Egg;
+                return (
+                  <button
+                    type="button"
+                    className="lot-card stagger-item"
+                    key={batch.id}
+                    style={{ '--i': Math.min(index, 5) } as CSSProperties}
+                    onClick={() => navigate(`/batches/${batch.id}`)}
+                  >
+                    <div className="lot-card-top">
+                      <div className="lot-symbol">
+                        <LotIcon size={24} />
+                      </div>
+                      <div>
+                        <strong>{batch.code}</strong>
+                        <span>
+                          {batch.breed} · {houseName(batch)}
+                        </span>
+                      </div>
+                      <Badge tone={statusMeta.tone}>{statusMeta.label}</Badge>
                     </div>
-                    <div>
-                      <strong>{batch.code}</strong>
-                      <span>
-                        {batch.breed} · {houseName(batch)}
-                      </span>
+                    <div className="lot-stats">
+                      <div>
+                        <span>{batch.isExisting ? 'Présents depuis' : 'Âge'}</span>
+                        <strong>
+                          {ageInDays(batch.arrivalDate, new Date(`${todayISO()}T12:00:00`))} j
+                        </strong>
+                      </div>
+                      <div>
+                        <span>Effectif</span>
+                        <strong>{formatNumber(batch.currentCount, 0)}</strong>
+                      </div>
+                      <div>
+                        <span>{batch.isExisting ? 'Enregistré' : 'Arrivée'}</span>
+                        <strong>{formatDate(batch.arrivalDate)}</strong>
+                      </div>
                     </div>
-                    <Badge tone="success">
-                      {translate(BATCH_STATUS_LABELS, batch.status)}
-                    </Badge>
-                  </div>
-                  <div className="lot-stats">
-                    <div>
-                      <span>Âge</span>
-                      <strong>{ageInDays(batch.arrivalDate, new Date(`${todayISO()}T12:00:00`))} j</strong>
-                    </div>
-                    <div>
-                      <span>Effectif</span>
-                      <strong>{formatNumber(batch.currentCount, 0)}</strong>
-                    </div>
-                    <div>
-                      <span>Arrivée</span>
-                      <strong>{formatDate(batch.arrivalDate)}</strong>
-                    </div>
-                  </div>
-                </button>
-              ))
+                  </button>
+                );
+              })
             ) : (
               <EmptyState
                 icon={Egg}
                 title="Aucun lot"
-                text="Créez votre premier lot pour démarrer le suivi."
+                text="Créez votre premier lot ou ajoutez les animaux déjà présents à la ferme."
                 onAction={() => navigate('/batches/new')}
               />
             )}
@@ -299,10 +312,10 @@ export function Dashboard() {
               <Plus size={19} />
               <span>Nouveau lot</span>
             </Link>
-            <Link to="/entry" className="btn btn-primary">
+            <button type="button" className="btn btn-primary" onClick={() => openEntry()}>
               <Wheat size={19} />
               <span>Saisie du jour</span>
-            </Link>
+            </button>
           </div>
         </>
       ) : null}
@@ -375,11 +388,13 @@ function Kpi({
 }
 
 function AlertCard({
+  index,
   tone,
   title,
   text,
   onClick
 }: {
+  index: number;
   tone: string;
   title: string;
   text: string;
@@ -387,7 +402,12 @@ function AlertCard({
 }) {
   const Icon = tone === 'info' ? Info : TriangleAlert;
   return (
-    <button type="button" className={`alert-card ${tone}`} onClick={onClick}>
+    <button
+      type="button"
+      className={`alert-card stagger-item ${tone}`}
+      style={{ '--i': Math.min(index, 5) } as CSSProperties}
+      onClick={onClick}
+    >
       <span className="alert-icon">
         <Icon size={20} />
       </span>

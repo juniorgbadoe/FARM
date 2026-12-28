@@ -1,7 +1,8 @@
 import {
+  Area,
   CartesianGrid,
+  ComposedChart,
   Line,
-  LineChart,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -54,17 +55,18 @@ export function WeightGrowthChart({
       ) : (
         <div className="chart-canvas" style={{ height: compact ? 150 : 210 }}>
           <ResponsiveContainer width="100%" height="100%">
-            <LineChart data={data} margin={{ top: 8, right: 8, bottom: 0, left: -16 }}>
+            <ComposedChart data={data} margin={{ top: 8, right: 8, bottom: 0, left: -16 }}>
               <defs>
                 <linearGradient id="weightArea" x1="0" x2="0" y1="0" y2="1">
-                  <stop offset="0%" stopColor="var(--green)" stopOpacity={0.24} />
+                  <stop offset="0%" stopColor="var(--green)" stopOpacity={0.16} />
                   <stop offset="100%" stopColor="var(--green)" stopOpacity={0} />
                 </linearGradient>
               </defs>
-              <CartesianGrid strokeDasharray="4 5" stroke="var(--border)" vertical={false} />
+              <CartesianGrid strokeDasharray="3 5" stroke="var(--border)" vertical={false} />
               <XAxis
                 dataKey="date"
                 tick={{ fill: 'var(--muted)', fontSize: 10 }}
+                tickMargin={8}
                 axisLine={false}
                 tickLine={false}
               />
@@ -76,24 +78,36 @@ export function WeightGrowthChart({
                 tickLine={false}
               />
               <Tooltip
+                cursor={{ stroke: 'var(--border-strong)', strokeDasharray: '3 4' }}
                 formatter={(value: number) => [`${formatNumber(value, 0)} g`, 'Poids moyen']}
                 contentStyle={{
                   background: 'var(--surface)',
                   border: '1px solid var(--border)',
                   borderRadius: 12,
+                  boxShadow: 'var(--shadow)',
                   color: 'var(--text)',
-                  fontSize: 12
+                  fontSize: 12,
+                  fontWeight: 550
                 }}
+                labelStyle={{ color: 'var(--muted)', fontSize: 11, marginBottom: 2 }}
+              />
+              <Area
+                type="monotone"
+                dataKey="poids"
+                stroke="none"
+                fill="url(#weightArea)"
+                activeDot={false}
+                isAnimationActive={false}
               />
               <Line
                 type="monotone"
                 dataKey="poids"
                 stroke="var(--green)"
-                strokeWidth={3}
-                dot={{ r: 3, fill: 'var(--surface)', stroke: 'var(--green)', strokeWidth: 3 }}
-                activeDot={{ r: 5, fill: 'var(--green)' }}
+                strokeWidth={2.5}
+                dot={{ r: 2.5, fill: 'var(--surface)', stroke: 'var(--green)', strokeWidth: 2 }}
+                activeDot={{ r: 4.5, fill: 'var(--green)', stroke: 'var(--surface)', strokeWidth: 2 }}
               />
-            </LineChart>
+            </ComposedChart>
           </ResponsiveContainer>
         </div>
       )}

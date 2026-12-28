@@ -1,11 +1,22 @@
-import { BarChart3, Home, Package, Settings, Syringe, type LucideIcon } from 'lucide-react';
+import {
+  BarChart3,
+  Bird,
+  CalendarDays,
+  Home,
+  Package,
+  Settings,
+  Syringe,
+  type LucideIcon
+} from 'lucide-react';
 import { NavLink } from 'react-router-dom';
 
 const links: Array<{ to: string; label: string; icon: LucideIcon }> = [
   { to: '/', label: 'Tableau', icon: Home },
   { to: '/entry', label: 'Saisie', icon: BarChart3 },
+  { to: '/population', label: 'Cheptel', icon: Bird },
+  { to: '/calendar', label: 'Calendrier', icon: CalendarDays },
   { to: '/stock', label: 'Stock', icon: Package },
-  { to: '/vaccines', label: 'Vaccins', icon: Syringe },
+  { to: '/vaccines', label: 'Entretien', icon: Syringe },
   { to: '/settings', label: 'Réglages', icon: Settings }
 ];
 

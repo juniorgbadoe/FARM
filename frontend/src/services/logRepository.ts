@@ -75,8 +75,14 @@ export async function saveLog(farmId: string, input: SaveLogInput): Promise<Loca
   await queueLog(log);
 
   if (navigator.onLine) {
-    await syncPending();
-    return (await db.dailyLogs.get(log.id)) ?? log;
+    const outcome = await syncPending();
+    const saved = await db.dailyLogs.get(log.id);
+    if (!saved) {
+      // Le serveur a refusé la saisie (stock ou effectif insuffisant, etc.) :
+      // on remonte l'erreur pour ne pas laisser croire qu'elle est enregistrée.
+      throw new Error(outcome.errors[0] ?? 'Saisie refusée par le serveur');
+    }
+    return saved;
   }
 
   return log;

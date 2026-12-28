@@ -2,6 +2,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useEffect } from 'react';
 import {
   BarChart3,
+  Bird,
+  CalendarDays,
   CircleUserRound,
   Home,
   Package,
@@ -21,12 +23,17 @@ import {
 import { BottomNav } from './components/common/BottomNav';
 import { ToastProvider } from './components/ui/Toast';
 import { AuthProvider, useAuth } from './hooks/useAuth';
+import { DailyEntryProvider } from './hooks/useDailyEntry';
 import { ThemeProvider } from './hooks/useTheme';
 import { BatchCreation } from './pages/BatchCreation';
 import { BatchDetail } from './pages/BatchDetail';
+import { Calendar } from './pages/Calendar';
+import { CareTemplate } from './pages/CareTemplate';
 import { DailyEntry } from './pages/DailyEntry';
 import { Dashboard } from './pages/Dashboard';
 import { Login } from './pages/Login';
+import { Population } from './pages/Population';
+import { PopulationGroup } from './pages/PopulationGroup';
 import { Settings as SettingsPage } from './pages/Settings';
 import { StockManagement } from './pages/StockManagement';
 import { VaccineSchedule } from './pages/VaccineSchedule';
@@ -44,8 +51,10 @@ const queryClient = new QueryClient({
 const railLinks: Array<{ to: string; label: string; icon: LucideIcon }> = [
   { to: '/', label: 'Tableau', icon: Home },
   { to: '/entry', label: 'Saisie', icon: BarChart3 },
+  { to: '/population', label: 'Cheptel', icon: Bird },
+  { to: '/calendar', label: 'Calendrier', icon: CalendarDays },
   { to: '/stock', label: 'Stock', icon: Package },
-  { to: '/vaccines', label: 'Vaccins', icon: Syringe },
+  { to: '/vaccines', label: 'Entretien', icon: Syringe },
   { to: '/settings', label: 'Réglages', icon: Settings }
 ];
 
@@ -87,7 +96,9 @@ function Layout() {
       <div className="app-shell">
         <DesktopRail />
         <main className={`app-content ${hasFixedAction ? 'has-fixed-action' : ''}`}>
-          <Outlet />
+          <div className="page-enter" key={location.pathname}>
+            <Outlet />
+          </div>
         </main>
         <BottomNav />
       </div>
@@ -125,10 +136,14 @@ function AppRoutes() {
       <Route element={<Layout />}>
         <Route path="/" element={<Dashboard />} />
         <Route path="/entry" element={<DailyEntry />} />
+        <Route path="/calendar" element={<Calendar />} />
         <Route path="/stock" element={<StockManagement />} />
         <Route path="/batches/new" element={<BatchCreation />} />
         <Route path="/batches/:batchId" element={<BatchDetail />} />
+        <Route path="/population" element={<Population />} />
+        <Route path="/population/:batchId" element={<PopulationGroup />} />
         <Route path="/vaccines" element={<VaccineSchedule />} />
+        <Route path="/care-template" element={<CareTemplate />} />
         <Route path="/settings" element={<SettingsPage />} />
         <Route path="/login" element={<Navigate to="/" replace />} />
         <Route path="*" element={<Navigate to="/" replace />} />
@@ -143,9 +158,11 @@ export default function App() {
       <ThemeProvider>
         <AuthProvider>
           <ToastProvider>
-            <BrowserRouter>
-              <AppRoutes />
-            </BrowserRouter>
+            <DailyEntryProvider>
+              <BrowserRouter>
+                <AppRoutes />
+              </BrowserRouter>
+            </DailyEntryProvider>
           </ToastProvider>
         </AuthProvider>
       </ThemeProvider>
