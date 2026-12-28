@@ -48,9 +48,7 @@ goliath-farm/
 ├── frontend/        # PWA React/Vite/Tailwind, Dexie, service worker
 ├── docker-compose.yml  # PostgreSQL + PgAdmin (DEV uniquement)
 ├── netlify/
-│   ├── functions/api.ts            # API Express exécutée en Netlify Function
-│   └── database/migrations/        # Migrations SQL appliquées par Netlify Database
-├── scripts/sync-netlify-migrations.mjs
+│   └── functions/api.ts            # API Express exécutée en Netlify Function
 ├── netlify.toml     # Tout-en-Netlify : build, fonction API, redirections, cache
 ├── render.yaml      # Alternative : Blueprint Render (API séparée)
 └── vercel.json      # Alternative : build frontend pour Vercel
@@ -152,7 +150,6 @@ Pour tester la build de production en local : `npm run build -w frontend` puis `
 | `npm run db:migrate` | `prisma migrate dev` |
 | `npm run db:deploy` | `prisma migrate deploy` (prod) |
 | `npm run db:seed` | Données de démonstration |
-| `npm run db:sync-netlify` | Copie les migrations Prisma vers `netlify/database/migrations/` |
 | `npm start` | Démarre l'API compilée |
 
 ---
@@ -245,7 +242,7 @@ Architecture :
 | PWA React/Vite (statique) | Netlify (CDN) | `frontend/dist` |
 | API Express/Prisma | Netlify Function `api` | `netlify/functions/api.ts` (wrapper `serverless-http` autour de `backend/src/app.ts`) |
 | PostgreSQL | **Netlify Database** | `NETLIFY_DB_URL`, injectée automatiquement par Netlify (une branche par déploiement de préversion) |
-| Schéma SQL | Migrations Netlify appliquées au déploiement | `netlify/database/migrations/**` (copie des migrations Prisma) |
+| Schéma SQL | Appliqué avec Prisma (`npm run db:deploy`) sur la base Netlify | `backend/prisma/migrations/**` |
 
 Le rewrite `/api/v1/*` → `/.netlify/functions/api/:splat` placé dans `netlify.toml` fait arriver l'API sur le **même domaine** que le frontend : pas de CORS, pas de cookie cross-site, pas de variable `VITE_API_URL` à gérer.
 
@@ -272,33 +269,33 @@ Le rewrite `/api/v1/*` → `/.netlify/functions/api/:splat` placé dans `netlify
    - Facultatif pour le seed : `SEED_EMAIL`, `SEED_PASSWORD` (défaut : `demo@goliath.local` / `changeme123`).
 4. **Déployer** (*Trigger deploy → Deploy site*). Au premier déploiement, Netlify :
    - installe les dépendances et génère Prisma Client (moteur `rhel-openssl-3.0.x` + natif) ;
-   - construit le frontend et bundle la fonction `api` (Prisma bundlé par esbuild, `argon2` et le moteur Prisma copiés via `external_node_modules` / `included_files`) ;
-   - provisionne la base Netlify Database et applique les migrations de `netlify/database/migrations/`.
-5. **Vérifier** :
-   - `https://<ton-site>.netlify.app/api/v1/health` → `{"status":"ok",...}` ;
-   - ouvrir `https://<ton-site>.netlify.app`, créer un compte ou se connecter.
-6. **Données de démo (facultatif)** : exécuter le seed une fois contre la base de production.
-   - Récupérer la chaîne de connexion : `npx netlify-cli login`, `npx netlify-cli link`, puis `npx netlify-cli database status --branch production --show-credentials` (ou *Data & Storage → Database* dans l'interface Netlify).
+   - construit le frontend et bundle la fonction `api` (Prisma bundlé par esbuild, `argon2` et le moteur Prisma copiés via `external_node_modules` / `included_files`).
+   - La base Netlify Database se crée dans **Data & Storage → Database** (*Create database*) si elle n'existe pas encore : la fonction reçoit alors automatiquement `NETLIFY_DB_URL`.
+5. **Initialiser le schéma et les données de démo** : la copie de `netlify/database/migrations/` n'a pas déclenché les migrations automatiques sur ce projet ; le schéma est donc appliqué avec Prisma, directement sur la base Netlify.
+   - Récupérer la chaîne de connexion : *Data & Storage → Database* dans l'interface Netlify (ou `npx netlify-cli database status --branch production --show-credentials` après `npx netlify-cli login` / `link`).
    - Puis, dans le dossier du projet :
      ```powershell
      $env:DATABASE_URL="postgresql://..."   # chaîne de connexion de la base Netlify
      $env:DIRECT_URL=$env:DATABASE_URL
-     npm run db:seed
+     npm run db:deploy   # crée les tables (migrations Prisma)
+     npm run db:seed     # données de démo (idempotent)
      ```
-   Le seed est idempotent (upserts) et crée la ferme `Ma Ferme Ma Passion`, le lot `GOL-2026-01`, le stock, le modèle d'entretien et les événements de démo.
+   Le seed crée le compte `demo@goliath.local` / `changeme123`, la ferme `Ma Ferme Ma Passion`, le lot `GOL-2026-01`, le stock et les vaccinations de démo.
+6. **Vérifier** :
+   - `https://<ton-site>.netlify.app/api/v1/health` → `{"status":"ok",...}` ;
+   - ouvrir `https://<ton-site>.netlify.app`, se connecter avec le compte démo ou créer un compte.
 
 **Migrations lors des évolutions du schéma :**
 
 1. Modifier `backend/prisma/schema.prisma`.
 2. Créer la migration Prisma : `npm run db:migrate -w backend -- --name ma_migration` (en local).
-3. Copier les migrations vers le dossier Netlify : `npm run db:sync-netlify` (recopie chaque `backend/prisma/migrations/*/migration.sql` dans `netlify/database/migrations/`).
-4. Pousser : Netlify applique les nouvelles migrations à la base de production (et à la branche de base de chaque Deploy Preview) avant de publier le déploiement.
+3. Pousser le code, puis appliquer la migration à la base Netlify avec `npm run db:deploy` (mêmes variables `DATABASE_URL` / `DIRECT_URL` que ci-dessus).
 
 **Bon à savoir :**
 
 - Les Netlify Functions ont une limite d'exécution de 60 s et démarrent à froid (quelques centaines de ms, un peu plus au premier appel). Le service worker PWA garde l'application utilisable hors ligne et la file Dexie synchronise au retour du réseau.
 - Les rate limiters Express sont en mémoire, donc par instance de fonction : les limites restent un garde-fou mais ne sont pas globales. Les cookies `goliath_refresh` utilisent `HttpOnly; Secure; SameSite=None` et restent sur le domaine Netlify.
-- **Débogage** : onglet *Functions → api → Logs* dans Netlify (erreurs d'initialisation, migrations, requêtes SQL). Si `JWT_SECRET` manque, la fonction échoue au démarrage avec un message explicite dans ces logs.
+- **Débogage** : onglet *Functions → api → Logs* dans Netlify (erreurs d'initialisation, requêtes SQL). Si `JWT_SECRET`, `JWT_REFRESH_SECRET` ou `NETLIFY_DB_URL` manquent, la fonction échoue au démarrage avec un message explicite (noms des variables manquantes) dans la réponse et les logs.
 - Après un changement de variables d'environnement ou de configuration, relancer un déploiement (les variables sont injectées au runtime, mais `VITE_*` est figé au build).
 - Alternative sans GitHub : `npx netlify-cli login`, `npx netlify-cli link`, puis `npx netlify-cli deploy --prod --build`. Le glisser-déposer de `frontend/dist` seul ne déploie **pas** la fonction API ni les migrations : à éviter pour le mode tout-en-Netlify.
 
@@ -316,7 +313,7 @@ Utile si Netlify Database n'est pas disponible sur ton plan, ou pour garder l'AP
    ```
 3. Appliquer les migrations Prisma : `npm run db:deploy` (avec `DATABASE_URL` et `DIRECT_URL` définies).
 
-> Dans ce mode, les migrations Netlify (`netlify/database/migrations/`) ne sont pas utilisées : la référence est `backend/prisma/migrations/`. Si tu bascules plus tard sur Netlify Database, lance `npm run db:sync-netlify` pour resynchroniser.
+> Dans ce mode comme sur Netlify Database, la référence des migrations est `backend/prisma/migrations/` : applique-les avec `npm run db:deploy` en pointant `DATABASE_URL` / `DIRECT_URL` vers la base cible.
 
 #### 2.2 API sur Render (ou Railway / VPS / Docker)
 
@@ -358,7 +355,7 @@ docker build -f backend/Dockerfile -t goliath-api .
 | `/api/v1/*` renvoie `index.html` ou 404 sur Netlify | Vérifier que le rewrite `/api/v1/*` est bien avant `/*` dans `netlify.toml`, que la fonction `api` est déployée (onglet *Functions*) et que `VITE_API_URL` n'écrase pas `/api/v1`. |
 | Erreur fonction `api` : `Environment variable ...` | Ajouter `JWT_SECRET` et `JWT_REFRESH_SECRET` dans les variables Netlify puis redéployer. |
 | Erreur Prisma `Query engine library ... not found` sur Netlify | Vérifier `binaryTargets` (`rhel-openssl-3.0.x`) dans `backend/prisma/schema.prisma` et `included_files` dans `netlify.toml` ; le build doit exécuter `prisma generate`. |
-| Erreur de migration Netlify Database | Vérifier que `netlify/database/migrations/` est à jour (`npm run db:sync-netlify`) ; les migrations sont appliquées dans une transaction (pas de `COMMIT`/`ROLLBACK`). |
+| Erreur `relation "User" does not exist` / login 500 sur Netlify | Le schéma n'a pas encore été appliqué à la base Netlify : renseigner `DATABASE_URL` / `DIRECT_URL` avec la chaîne de connexion de la base puis lancer `npm run db:deploy` et `npm run db:seed`. |
 | `npm install` n'exécute pas Prisma/esbuild (npm 11) | `npm approve-scripts --allow-scripts-pending` puis `npm rebuild`, ou utiliser npm 10. |
 | Le service Render dort | Comportement du free tier ; passer au plan payant ou garder un keepalive. |
 | Anciennes données affichées hors ligne | Normal : IndexedDB sert le cache ; synchroniser puis recharger. |
